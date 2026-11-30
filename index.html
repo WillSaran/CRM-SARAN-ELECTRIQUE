@@ -270,7 +270,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v712';   // v694 : v693 + Thor (discussion agenda dans l'en-tête) réunis
+const APP_VERSION = 'v713';   // v713 : plans en .7z / .zip ouverts dans le CRM ; pièces jointes du courriel de la demande déposées toutes seules
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -9783,6 +9783,35 @@ async function driveDeposer(fichier, dossier){
     '\r\n--'+limite+'\r\nContent-Type: '+(f.type||'application/octet-stream')+'\r\n\r\n', f, '\r\n--'+limite+'--']);
   return driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id&supportsAllDrives=true', {method:'POST', headers:{'Content-Type':'multipart/related; boundary='+limite}, body:corps});
 }
+// v713 : les plans d'un client arrivent souvent dans une archive (.7z / .zip / .rar) — ouverte ici même, dans le navigateur, avec 7-Zip (wasm) ; rien ne sort de l'ordi
+const ARCHIVE_RE = /\.(7z|zip|rar|tar|gz|tgz)$/i;
+let SEPT_ZIP = null;
+function fichierTypeDe(nom){ const e = (String(nom).match(/\.([a-z0-9]+)$/i)||[,''])[1].toLowerCase();
+  return e==='pdf' ? 'application/pdf' : e==='png' ? 'image/png' : /^jpe?g$/.test(e) ? 'image/jpeg' : e==='webp' ? 'image/webp' : e==='heic' ? 'image/heic' : 'application/octet-stream'; }
+async function archiveExtraire(fichier, onEtat){
+  onEtat && onEtat('Ouverture de « '+fichier.name+' »…');
+  if(!SEPT_ZIP){ if(!window.SevenZip) await loadScript('https://unpkg.com/7z-wasm@1.2.0/7zz.umd.js');
+    SEPT_ZIP = await window.SevenZip({locateFile:p=>'https://unpkg.com/7z-wasm@1.2.0/'+p, print:()=>{}, printErr:()=>{}}); }
+  const sz = SEPT_ZIP, dir = '/a'+Date.now()+Math.floor(Math.random()*1000), ext = (fichier.name.match(/\.[a-z0-9]+$/i)||['.7z'])[0].toLowerCase();
+  sz.FS.mkdir(dir); sz.FS.mkdir(dir+'/out'); sz.FS.writeFile(dir+'/x'+ext, new Uint8Array(await fichier.arrayBuffer()));
+  const code = sz.callMain(['x', dir+'/x'+ext, '-o'+dir+'/out', '-y']);
+  const out = [];
+  const marcher = p => sz.FS.readdir(p).filter(x=>x!=='.' && x!=='..').forEach(x=>{ const q = p+'/'+x, st = sz.FS.stat(q);
+    if(sz.FS.isDir(st.mode)){ if(x!=='__MACOSX') marcher(q); sz.FS.readdir(q).filter(y=>y!=='.' && y!=='..').forEach(y=>{ try{ sz.FS.unlink(q+'/'+y); }catch(e){} }); try{ sz.FS.rmdir(q); }catch(e){} }
+    else { if(!x.startsWith('._') && x!=='.DS_Store' && x!=='Thumbs.db') out.push(new File([sz.FS.readFile(q)], x, {type:fichierTypeDe(x)})); try{ sz.FS.unlink(q); }catch(e){} } });
+  marcher(dir+'/out'); try{ sz.FS.rmdir(dir+'/out'); sz.FS.unlink(dir+'/x'+ext); sz.FS.rmdir(dir); }catch(e){}
+  if(code!==0 && !out.length) throw new Error('Archive illisible (7-Zip code '+code+')');
+  return out;
+}
+// Pièces jointes d'un fil Gmail utiles à une soumission (plans PDF, archives, images nommées) — pas les logos de signature
+async function gmPiecesUtiles(fil){
+  const t = await gmReq('threads/'+fil+'?format=full'), out = [], vus = new Set();
+  for(const m of (t.messages||[])){ for(const x of gmPiecesJointes(m.payload)){ if(vus.has(x.nom+'|'+x.taille)) continue;
+    if(!(/\.pdf$/i.test(x.nom) || ARCHIVE_RE.test(x.nom) || (!x.inline && !/^image\/gif/.test(x.type)) || (x.taille||0) > 150000)) continue; vus.add(x.nom+'|'+x.taille); out.push({...x, msg:m.id}); } }
+  return out;
+}
+async function gmTelecharger(x){ const d = await gmReq('messages/'+x.msg+'/attachments/'+x.att), bin = atob(String(d.data||'').replace(/-/g,'+').replace(/_/g,'/'));
+  return new File([Uint8Array.from(bin, c=>c.charCodeAt(0))], x.nom, {type:x.type && x.type!=='application/x-compressed' && x.type!=='application/octet-stream' ? x.type : fichierTypeDe(x.nom)}); }
 // Bouton « 📷 Photos » : choisit/prend des photos et les dépose dans le dossier de la soumission.
 // La 1re fois, Google demande la permission (bouton « Autoriser »), une seule fois.
 function SoumDeposer({titre, dossier, onDossier, toast, libelle}){
@@ -14914,12 +14943,42 @@ function MaisonPlan({d, setD, C, toast, partie, onRempli, lireTick}){   // v495 
   const ref = useRef(null);
   // v467 : PDF déjà dans le dossier du client (« PDF et photos du client ») → on peut le lire directement comme plan de maison
   const [pdfs,setPdfs]=useState([]);
+  const [tickPdfs,setTickPdfs]=useState(0);
+  const listerDrive = async dos => { const tok = window.gapi.client.getToken() && window.gapi.client.getToken().access_token;
+    const q = encodeURIComponent("'"+dos+"' in parents and trashed=false and (mimeType='application/pdf' or name contains '.7z' or name contains '.zip' or name contains '.rar')");   // v713 : les archives aussi
+    const r = await fetch('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id,name)&orderBy=modifiedTime desc&pageSize=30&supportsAllDrives=true&includeItemsFromAllDrives=true', {headers:{Authorization:'Bearer '+tok}});
+    return r.ok ? ((await r.json()).files||[]).filter(x=>/\.pdf$/i.test(x.name) || ARCHIVE_RE.test(x.name)) : []; };
+  // v713 : la demande vient d'un courriel (clé T-<fil>) et le dossier n'a encore aucun plan → on va chercher les pièces jointes du courriel nous-mêmes (archives ouvertes, PDF déposés dans le dossier)
+  const importerCourriel = async (dos, fil) => { if(!peutLireCourriels() || !peutDeposer()) return 0;
+    setEtat('Plans du courriel…'); let n = 0;
+    try{ const pj = await gmPiecesUtiles(fil);
+      for(let i=0;i<pj.length;i++){ const x = pj[i]; setEtat('Pièce jointe '+(i+1)+'/'+pj.length+' : '+x.nom+'…');
+        const f = await gmTelecharger(x), L = ARCHIVE_RE.test(f.name) ? await archiveExtraire(f, setEtat) : [f];
+        for(const g of L){ setEtat('Dépôt de « '+g.name+' »…'); await driveDeposer(g, dos); n++; } }
+      majM({pjCourriel:fil}); setEtat(''); if(n) toast && toast(n+' fichier'+(n>1?'s':'')+' du courriel déposé'+(n>1?'s':'')+' dans le dossier du client — clique « Lire » sur un plan'); }
+    catch(e){ setEtat(''); majM({pjCourriel:fil}); toast && toast('Pièces jointes du courriel : '+apiErrMsg(e)); }
+    return n; };
   useEffect(()=>{ let vivant=true; if(!d.dossier){ setPdfs([]); return; }
-    (async()=>{ try{ const tok = window.gapi.client.getToken() && window.gapi.client.getToken().access_token;
-      const q = encodeURIComponent("'"+d.dossier+"' in parents and trashed=false and mimeType='application/pdf'");
-      const r = await fetch('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id,name)&orderBy=modifiedTime desc&pageSize=20&supportsAllDrives=true&includeItemsFromAllDrives=true', {headers:{Authorization:'Bearer '+tok}});
-      const f = r.ok ? ((await r.json()).files||[]) : []; if(vivant) setPdfs(f); }catch(e){ if(vivant) setPdfs([]); } })();
-    return ()=>{ vivant=false; }; },[d.dossier]);
+    (async()=>{ try{ let f = await listerDrive(d.dossier); if(!vivant) return;
+      const fil = /^T-/.test(d.origine||'') ? d.origine.slice(2) : '';
+      if(!f.length && fil && (m.pjCourriel||'')!==fil && vP){ const n = await importerCourriel(d.dossier, fil); if(n) f = await listerDrive(d.dossier); }
+      if(vivant) setPdfs(f); }catch(e){ if(vivant) setPdfs([]); } })();
+    return ()=>{ vivant=false; }; },[d.dossier, tickPdfs]);
+  // v713 : une archive (.7z / .zip) → on l'ouvre ici, on dépose ses fichiers dans le dossier du client et on lit chaque PDF comme plan
+  const ouvrirArchive = async (f, dejaDansDrive) => { setEtat('Ouverture de « '+f.name+' »…');
+    try{ const L = await archiveExtraire(f, setEtat); if(!L.length){ setEtat(''); toast && toast('Archive vide : '+f.name); return; }
+      let dos = d.dossier; if(peutDeposer() && !dos){ dos = await driveDossier((d.nom||'Client')+(d.adresse?' — '+d.adresse.split(',')[0]:''), await driveDossier(PHOTOS_RACINE)); setD(o=>({...o, dossier:dos})); }
+      const pdfsA = L.filter(x=>/\.pdf$/i.test(x.name)), autres = L.filter(x=>!/\.pdf$/i.test(x.name));
+      if(peutDeposer() && dos){ for(const g of autres){ setEtat('Dépôt de « '+g.name+' »…'); try{ await driveDeposer(g, dos); }catch(e){} }
+        if(!dejaDansDrive){ setEtat('Dépôt de « '+f.name+' »…'); try{ await driveDeposer(f, dos); }catch(e){} } }
+      for(const g of pdfsA) await lire(g);   // lire() dépose le PDF dans le dossier et le relie au plan de maison
+      setEtat(''); setTickPdfs(t=>t+1); toast && toast(pdfsA.length+' plan'+(pdfsA.length>1?'s':'')+' lu'+(pdfsA.length>1?'s':'')+' dans « '+f.name+' »'); }
+    catch(e){ setEtat(''); toast && toast('Archive illisible : '+(e && e.message || e)); } };
+  const ouvrirArchiveDrive = async x => { setEtat('Téléchargement de « '+x.name+' »…');
+    try{ const tok = window.gapi.client.getToken() && window.gapi.client.getToken().access_token;
+      const r = await fetch('https://www.googleapis.com/drive/v3/files/'+x.id+'?alt=media&supportsAllDrives=true', {headers:{Authorization:'Bearer '+tok}}); if(!r.ok) throw new Error('Drive '+r.status);
+      await ouvrirArchive(new File([await r.blob()], x.name, {type:'application/octet-stream'}), true); }
+    catch(e){ setEtat(''); toast && toast('Archive illisible : '+(e && e.message || e)); } };
   const lireDrive = async x => { setEtat('Ouverture de « '+x.name+' »…');
     try{ const tok = window.gapi.client.getToken() && window.gapi.client.getToken().access_token;
       const r = await fetch('https://www.googleapis.com/drive/v3/files/'+x.id+'?alt=media&supportsAllDrives=true', {headers:{Authorization:'Bearer '+tok}});
@@ -15018,9 +15077,11 @@ function MaisonPlan({d, setD, C, toast, partie, onRempli, lireTick}){   // v495 
       {m.pieces.length>0 && <button className="btn btn-sm btn-p" onClick={()=>setTour(true)}>🧭 Tour pièce par pièce{(()=>{ const n = m.pieces.filter(p=>p.ok).length; return n ? ' ('+n+'/'+m.pieces.length+')' : ''; })()}</button>}
     </div>}
     {vP && <><div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
-      <input ref={ref} type="file" accept="application/pdf" style={{display:'none'}} onChange={e=>{ const f = e.target.files[0]; e.target.value=''; lire(f); }}/>
-      <button className={'btn btn-sm'+(pdfs.length?'':' btn-p')} disabled={!!etat} onClick={()=>ref.current && ref.current.click()}>📄 {pdfs.length ? 'Autre plan (PDF)…' : 'Lire un plan (PDF)'}</button>
-      {!etat && !lireTick && lireTick!==0 && pdfs.map(x=><button key={x.id} className={'btn btn-sm'+(m.planId===x.id?' btn-p':'')} title="Lire ce PDF du dossier du client comme plan de maison" onClick={()=>{ if(m.planId===x.id && m.pieces.length && !confirm('Ce plan a déjà été lu ('+m.pieces.length+' pièces). Le relire ajoute les pièces une 2e fois. Continuer ?')) return; lireDrive(x); }}>
+      <input ref={ref} type="file" accept="application/pdf,.pdf,.7z,.zip,.rar" style={{display:'none'}} onChange={e=>{ const f = e.target.files[0]; e.target.value=''; if(f && ARCHIVE_RE.test(f.name)) ouvrirArchive(f); else lire(f); }}/>
+      <button className={'btn btn-sm'+(pdfs.length?'':' btn-p')} disabled={!!etat} onClick={()=>ref.current && ref.current.click()} title="PDF, ou une archive .7z / .zip de plans">📄 {pdfs.length ? 'Autre plan (PDF, .zip, .7z)…' : 'Lire un plan (PDF, .zip, .7z)'}</button>
+      {!etat && !lireTick && lireTick!==0 && pdfs.map(x=>ARCHIVE_RE.test(x.name)
+        ? <button key={x.id} className="btn btn-sm" title="Ouvrir cette archive du dossier du client et lire les plans qu'elle contient" onClick={()=>ouvrirArchiveDrive(x)}>📦 Ouvrir {x.name.length>34 ? x.name.slice(0,32)+'…' : x.name}</button>
+        : <button key={x.id} className={'btn btn-sm'+(m.planId===x.id?' btn-p':'')} title="Lire ce PDF du dossier du client comme plan de maison" onClick={()=>{ if(m.planId===x.id && m.pieces.length && !confirm('Ce plan a déjà été lu ('+m.pieces.length+' pièces). Le relire ajoute les pièces une 2e fois. Continuer ?')) return; lireDrive(x); }}>
         🏠 {m.planId===x.id ? 'Plan de maison : ' : 'Lire '}{x.name.length>34 ? x.name.slice(0,32)+'…' : x.name}</button>)}
       {etat && <span className="muted" style={{fontSize:12.5}}>{etat}</span>}
       {!m.pieces.length && <span className="muted" style={{fontSize:12}}>ou ajoute les pièces à la main (en bas)</span>}
