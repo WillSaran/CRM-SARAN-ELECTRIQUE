@@ -270,7 +270,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v713';   // v713 : plans en .7z / .zip ouverts dans le CRM ; pièces jointes du courriel de la demande déposées toutes seules
+const APP_VERSION = 'v714';   // v713 : plans en .7z / .zip ouverts dans le CRM ; pièces jointes du courriel de la demande déposées toutes seules
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -8362,7 +8362,9 @@ function paiLirePaiements(rows){
 // v681 : nom écrit sur la facture (colonne Nom du registre), pas un courriel
 // v698 : un titre de travail dans la colonne Nom (« BORNE ÉLECTRIQUE », « AJOUT PANNEAU SECONDAIRE ») n'est pas un nom de client
 const FAC_TITRE_RE = /\b(borne|panneau|entr[ée]e|ajout|changement|remplacement|installation|r[ée]paration|chauffage|g[ée]n[ée]ratrice|branchement|filage|c[âa]blage|rough|finition|thermopompe|spa|piscine|prise|luminaires?|extra|ajustement)\b/i;
-function facNomEcrit(f){ const n = String((f && f.nom)||'').trim(); return n && !n.includes('@') && !(f.nomRep && FAC_TITRE_RE.test(n) && !paiMots(n).some(w=>paiMots(f.nomRep).includes(w))) ? n : ''; }
+// v714 : notre propre nom (William Saran / Saran Électrique) n'est jamais le nom d'un client
+const NOM_NOUS_RE = /\b(william\s+saran|saran\s+[ée]lectrique)\b/i;
+function facNomEcrit(f){ const n = String((f && f.nom)||'').trim(); return n && !n.includes('@') && !NOM_NOUS_RE.test(n) && !(f.nomRep && FAC_TITRE_RE.test(n) && !paiMots(n).some(w=>paiMots(f.nomRep).includes(w))) ? n : ''; }
 // v681 : nom du client lu dans le bloc d'adresse du PDF (sous « Page 1 de 1 », au-dessus de « Tél : »), première ligne
 function facPdfNomClient(pages){ const pg = (pages||[])[0]||[], t = x => String(x.str||'').trim();
   const page = pg.find(x=>/^Page\b/i.test(t(x))), tel = pg.find(x=>/^T[ée]l\b/i.test(t(x)) && (!page || x.y < page.y));
@@ -8370,7 +8372,7 @@ function facPdfNomClient(pages){ const pg = (pages||[])[0]||[], t = x => String(
   const L = pg.filter(x=>t(x) && x.x>30 && x.x<300 && x.y < page.y-3 && x.y > tel.y+3); if(!L.length) return '';
   const haut = Math.max(...L.map(x=>x.y));
   const nom = L.filter(x=>Math.abs(x.y-haut)<3).sort((a,b)=>a.x-b.x).map(t).join(' ').replace(/\s+/g,' ').trim();
-  return /@|\d{3}/.test(nom) ? '' : nom; }
+  return /@|\d{3}/.test(nom) || NOM_NOUS_RE.test(nom) ? '' : nom; }
 function paiClientNom(f){ const c = String(f.client||'').trim(); const code = c.toUpperCase();
   if(CLIENT_CODES[code]) return CLIENT_CODES[code]; return f.nom || c || '—'; }
 function paiClientCle(f){ return cvNorm(f.client) || cvNorm(f.nom) || 'f'+f.num; }
@@ -8652,7 +8654,7 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
   const persDeJob = useMemo(()=>{ const m = {}; (R.pers||[]).forEach(p=>(p.srcJobs||[]).forEach(j=>{ if(j && j.id && !m[j.id]) m[j.id] = p; })); return m; },[R]);
   const parJob = useCallback(n => { const j = jobDeFac[n]; if(!j) return null; const p = persDeJob[j.id];
     if(p) return {nom:p.nom, p, viaJob:true}; if(j.client==='PART'){ const nm = cvTitreJob(j); return nm ? {nom:nm, viaJob:true} : null; } return null; },[jobDeFac, persDeJob]);
-  const nomDe = useCallback((e, f) => parCourriel[e] || (()=>{ const code = repCodeCourriel(e, FR); return code ? {nom:CLIENT_CODES[code]||code} : null; })() || (f && f.num ? parJob(f.num) : null),[parCourriel, FR, parJob]);
+  const nomDe = useCallback((e, f) => (parCourriel[e] && !NOM_NOUS_RE.test(parCourriel[e].nom||'') ? parCourriel[e] : null) || (()=>{   // v714 : jamais « William Saran » comme client const code = repCodeCourriel(e, FR); return code ? {nom:CLIENT_CODES[code]||code} : null; })() || (f && f.num ? parJob(f.num) : null),[parCourriel, FR, parJob]);
   const [assoc,setAssoc]=useState(null);   // {courriel, q, nom}
   const associer = async (courriel, cible, nomNouveau) => { setBusy('as'+courriel);
     try{
@@ -19303,7 +19305,7 @@ function persCle(nom){ const g = repMots(nom).garde.map(cvNorm).filter(Boolean);
 function persNomPropre(nom){ const g = repMots(nom).garde.join(' ').replace(/^[\s\-–—,]+|[\s\-–—,]+$/g,''); return g ? cvTitleCase(g) : ''; }
 function persLabelJob(nom){ const j = repMots(nom).job; return j.length ? cvTitleCase(j.join(' ')) : ''; }
 // Courriel d'une compagnie → contracteur (pour les factures/soumissions envoyées à leur courriel)
-const CLIENT_DOMAINES = {'payneconstruction.ca':'PAY'};   // confirmé par William (19 oct. 2026) : seulement Payne
+const CLIENT_DOMAINES = {'payneconstruction.ca':'PAY', 'actiplus.ca':'ASC'};   // confirmé par William : Payne (19 oct. 2026) ; Actiplus = Ascension (29 nov. 2026)
 const CLIENT_COURRIELS = {'infopayneconstruction@gmail.com':'PAY'};
 function repCodeCourriel(e, F){
   const d = String(e||'').toLowerCase().split('@')[1] || ''; if(!d) return '';
