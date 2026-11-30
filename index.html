@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v717';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v718';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -5974,12 +5974,14 @@ function PrepPaieView({cfg, refreshKey}){
       try{ await window.gapi.client.sheets.spreadsheets.values.update({spreadsheetId:DOSSIERS_EMP_ID, range:qSheet(JOURNAL_ONGLET)+'!A1', valueInputOption:'RAW', resource:{values:[JOURNAL_COLS.map(x=>x[1])]}}); }catch(eh){}
       for(const r of rangs){ const j = {...r.calc.jr, sem:week, pp:per.pp, paye:per.paye, nom:r.nom, id:r.e.id||'', regime:r.ccq ? 'CCQ' : 'Bureau', le, finSem:localDateStr(fin), classe:r.ccq ? (r.e.classe||'') : '', secteur:r.ccq ? (r.e.ccqSecteur||'') : ''};
         await sheetsAppendRow(DOSSIERS_EMP_ID, qSheet(JOURNAL_ONGLET), JOURNAL_COLS.map(([k])=>j[k]==null ? '' : (typeof j[k]==='number' ? j[k].toFixed(2) : String(j[k])))); }
+      try{ await jgPaieApprouvee(rangs, per, week, fin, le); }catch(ej){ alert('Paie approuvée, mais l\'écriture n\'a pas pu être inscrite au journal général : '+apiErrMsg(ej)); }   // v718
       try{ localStorage.removeItem(cle); }catch(e){} setMod({}); setEtat('Semaine approuvée et figée.'); await lire(true); }
     catch(e){ setEtat(''); alert('Impossible d\'enregistrer : '+apiErrMsg(e)); } };
   const rouvrir = async () => { if(!confirm('Rouvrir la semaine pour corriger ? Tu devras l\'approuver de nouveau.')) return;
     const m = {_paye:per.paye}; rangs.forEach(r=>{ m[r.k] = {simple:r.simple, demi:r.demi, double:r.double, ferie:r.ferie, banqueUtil:r.banqueUtil, vac:r.vac, autres:r.autres, note:r.note, region:r.region, secteur:r.secteur}; });
     setEtat('Réouverture…');
     try{ await sheetsAppendRow(DOSSIERS_EMP_ID, qSheet(PREP_ONGLET), [week, localDateStr(fin), '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Rouverte pour correction', 'Rouverte', prepMaintenant(), '']);
+      try{ await jgPaieRouverte(week); }catch(ej){ alert('Semaine rouverte, mais l\'écriture de paie n\'a pas pu être annulée au journal général : '+apiErrMsg(ej)); }   // v718
       setMod(garder(m)); setEtat('Semaine rouverte.'); await lire(true); }
     catch(e){ setEtat(''); alert('Impossible : '+apiErrMsg(e)); } };
   const imprimer = () => { const w = window.open('', '_blank'); if(!w){ alert('Autorise les fenêtres surgissantes pour imprimer.'); return; }
@@ -6104,6 +6106,7 @@ function RemisesDasView({cfg, refreshKey}){
   const marquer = async () => { const s = saisie; if(!s.paye){ alert('Inscris la date du paiement.'); return; } setEtat('Enregistrement…');
     try{ await ensureSheetsExist(DOSSIERS_EMP_ID, [{name:REMISES_ONGLET, headers:REMISES_ENTETE}]);
       await sheetsAppendRow(DOSSIERS_EMP_ID, qSheet(REMISES_ONGLET), [s.mois, s.org, String(s.montant).replace(',','.'), s.paye, s.conf||'', s.note||'', prepMaintenant()]);
+      try{ await jgRemise(s.org==='ARC' ? 'dasFed' : 'dasProv', s.montant, s.paye, 'Remise DAS '+s.org+' — '+s.mois, 'DAS '+s.mois+' '+s.org+' '+s.paye+' '+String(s.montant)); }catch(ej){ alert('Remise inscrite, mais pas au journal général : '+apiErrMsg(ej)); }
       setSaisie(null); setEtat(''); await lire(true); }
     catch(e){ setEtat(''); alert('Impossible d\'enregistrer : '+apiErrMsg(e)); } };
   const totAn = (cles) => somme(lignes.filter(x=>String(x.paye).startsWith(an)), cles);
@@ -6174,6 +6177,7 @@ function RemisesCcqView({cfg, refreshKey}){
   const marquer = async () => { const s = saisie; if(!s.paye){ alert('Inscris la date du paiement.'); return; } setEtat('Enregistrement…');
     try{ await ensureSheetsExist(DOSSIERS_EMP_ID, [{name:REMISES_ONGLET, headers:REMISES_ENTETE}]);
       await sheetsAppendRow(DOSSIERS_EMP_ID, qSheet(REMISES_ONGLET), [s.mois, 'CCQ', String(s.montant).replace(',','.'), s.paye, s.conf||'', s.note||'', prepMaintenant()]);
+      try{ await jgRemise('ccqPayer', s.montant, s.paye, 'Remise CCQ — '+s.mois, 'CCQ '+s.mois+' '+s.paye+' '+String(s.montant)); }catch(ej){ alert('Remise inscrite, mais pas au journal général : '+apiErrMsg(ej)); }
       setSaisie(null); setEtat(''); await lire(true); } catch(e){ setEtat(''); alert('Impossible d\'enregistrer : '+apiErrMsg(e)); } };
   const exporter = mois => { const ls = lignes.filter(x=>x.moisCcq===mois), noms = [...new Set(ls.map(x=>x.nom))];
     const ent = ['Mois','Employé','NAS','Classe','Secteur','Heures simple','Heures ½','Heures double','Salaire','Vacances 13 %'].concat(RCCQ_EMP.map(x=>'Employé — '+x[1]), RCCQ_PAT.map(x=>'Employeur — '+x[1]), ['Total CCQ']);
@@ -19770,7 +19774,7 @@ function repIgnorer(id){ try{ const s = repIgnores(); s.add(id); localStorage.se
 
 // v202 : Comptabilité — comptes fournisseurs, factures clients (et paiements reçus), appels de service, à vérifier. Les pages gardent toutes leurs fonctions.
 const CPT_NAV = {compta:'bord', suivi:'clients', drive:'archive', factures:'factures', fournisseurs:'fourn', appel:'fourn', verif:'clients', paiements:'paiements'};   // v272 : « À vérifier » est dans Comptes clients   // v251 : Paiements = onglet à part   // anciens menus → onglet de Comptabilité
-const CPT_ONGLETS = [['bord','Tableau de bord'],['grand','Grand livre'],['plan','Plan comptable']];   // v552 : Plan comptable   // v507 : Comptabilité ouvre sur un tableau de bord ; Comptes fournisseurs passent dans le Grand livre
+const CPT_ONGLETS = [['bord','Tableau de bord'],['grand','Grand livre'],['journal','Journal général'],['plan','Plan comptable']];   // v718 : Journal général   // v552 : Plan comptable   // v507 : Comptabilité ouvre sur un tableau de bord ; Comptes fournisseurs passent dans le Grand livre
 //   // v506 : Comptes clients et Bons de vente sortis dans « Suivi des factures »
 const SUIVI_ONGLETS = [['clients','Comptes clients'],['factures','Bons de vente'],['registre','Registre']];   // v679 : Registre AP / OT / factures   // v506 : menu « Suivi des factures »
 const cptGroupe = nav => ['clients','factures','verif'].includes(CPT_NAV[nav]) ? 'suivi' : 'compta';   // v416 : Grand livre = Paiements, TPS/TVQ, Archive des factures
@@ -20485,6 +20489,194 @@ const planGroupe = no => { const n = +no;
   if(n<8000) return 'Ventes et représentation (7000)';
   if(n<8100) return 'Salaires et charges sociales (8000)';
   return 'Frais d\'administration (8100+)'; };
+// v718 : JOURNAL GÉNÉRAL — écritures en partie double (onglet « Journal général » de la feuille privée du plan comptable), depuis le 1er juillet 2026.
+// Une ligne de feuille par ligne d'écriture. On ne modifie jamais une écriture : on l'annule par une écriture inverse.
+// Écritures automatiques : paie approuvée (écriture de paie), paie rouverte (inverse), remise DAS / CCQ marquée payée.
+const JG_ONGLET = 'Journal général';
+const JG_ENTETE = ['Écriture','Date','Ligne','Compte','Description','Débit','Crédit','Source','Référence','Pièce (id)','Créé le','Annule'];
+const JG_DEBUT = '2026-07-01';
+const jgR2 = x => Math.round((+x||0)*100)/100;
+const jgNum = s => { const v = cvNum(s); return v==null ? 0 : v; };
+async function jgLire(force){
+  let rows = [];
+  try{ const r = await lireCache(PLAN_COMPTABLE_ID, qSheet(JG_ONGLET)+'!A1:L', force); rows = (r.result.values||[]).slice(1); }
+  catch(e){ if(/unable to parse range|introuvable|not found/i.test(apiErrMsg(e))) return []; throw e; }
+  const E = {};
+  rows.forEach(x=>{ const no = String(x[0]||'').trim(); if(!no) return;
+    const e = E[no] = E[no] || {no, date:String(x[1]||'').slice(0,10), desc:'', source:String(x[7]||''), ref:String(x[8]||''), piece:String(x[9]||''), le:String(x[10]||''), annule:String(x[11]||''), lignes:[]};
+    e.lignes.push({ligne:+x[2]||e.lignes.length+1, compte:String(x[3]||'').trim(), desc:String(x[4]||''), d:jgR2(jgNum(x[5])), c:jgR2(jgNum(x[6]))});
+    if(!e.desc) e.desc = String(x[4]||''); });
+  const L = Object.values(E).sort((a,b)=>a.date===b.date ? (a.no<b.no?-1:1) : (a.date<b.date?-1:1));
+  const parAnnule = {}; L.forEach(e=>{ if(e.annule) parAnnule[e.annule] = e.no; });
+  L.forEach(e=>{ e.annuleePar = parAnnule[e.no] || ''; e.td = jgR2(e.lignes.reduce((t,l)=>t+l.d,0)); e.tc = jgR2(e.lignes.reduce((t,l)=>t+l.c,0)); });
+  return L; }
+// Ajoute une écriture. ref : si une écriture active a déjà cette référence, rien n'est ajouté (pas de doublon).
+async function jgAjouter({date, desc, lignes, source, ref, piece, annule}){
+  const ls = (lignes||[]).map(l=>({compte:String(l.compte||'').trim(), desc:String(l.desc||desc||'').trim(), d:jgR2(l.d), c:jgR2(l.c)})).filter(l=>l.compte && (l.d || l.c));
+  if(ls.length<2) throw new Error('Il faut au moins deux lignes avec un compte et un montant.');
+  if(ls.some(l=>l.d && l.c)) throw new Error('Une ligne a un débit et un crédit : mets-les sur deux lignes.');
+  const td = jgR2(ls.reduce((t,l)=>t+l.d,0)), tc = jgR2(ls.reduce((t,l)=>t+l.c,0));
+  if(Math.abs(td-tc)>=0.005) throw new Error('L\'écriture ne balance pas : débits '+cvMoney(td)+' ≠ crédits '+cvMoney(tc)+'.');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))) throw new Error('Date invalide.');
+  if(typeof suivreEcritures==='function') suivreEcritures();
+  await ensureSheetsExist(PLAN_COMPTABLE_ID, [{name:JG_ONGLET, headers:JG_ENTETE}]);
+  const tous = await jgLire(true);
+  if(ref){ const deja = tous.find(e=>e.ref===ref && !e.annuleePar && !e.annule); if(deja) return deja.no; }
+  const max = tous.reduce((m,e)=>Math.max(m, +(String(e.no).match(/(\d+)$/)||[0,0])[1]||0), 0), no = 'JG-'+String(max+1).padStart(5,'0');
+  const le = new Date().toLocaleString('fr-CA');
+  await window.gapi.client.sheets.spreadsheets.values.append({spreadsheetId:PLAN_COMPTABLE_ID, range:qSheet(JG_ONGLET)+'!A:A', valueInputOption:'RAW', insertDataOption:'INSERT_ROWS',
+    resource:{values:ls.map((l,i)=>[no, date, String(i+1), l.compte, l.desc, l.d ? l.d.toFixed(2) : '', l.c ? l.c.toFixed(2) : '', source||'Manuel', ref||'', piece||'', le, annule||''])}});
+  return no; }
+async function jgAnnuler(e, date, motif){
+  return jgAjouter({date:date || localDateStr(new Date()), desc:'Annulation de '+e.no+(motif ? ' — '+motif : ''), source:e.source, ref:e.ref ? 'ANNUL '+e.ref : '', annule:e.no,
+    lignes:e.lignes.map(l=>({compte:l.compte, desc:'Annulation '+e.no+' — '+l.desc, d:l.c, c:l.d}))}); }
+// Écritures automatiques de la paie (n'empêchent jamais la paie : une erreur est seulement signalée)
+async function jgPaieApprouvee(rangs, per, week, fin, le){
+  await paieGLLire(false);
+  const ec = paieEcriture(rangs.map(r=>({...r.calc.jr, nom:r.nom, id:r.e.id||'', regime:r.ccq ? 'CCQ' : 'Bureau'})));
+  return jgAjouter({date:per.paye, desc:'Paie '+per.pp+' — semaine du '+per.du+' (payable le '+per.payeTxt+')', source:'Paie', ref:'PAIE '+week+' '+le,
+    lignes:ec.lignes.map(x=>({compte:x.no, desc:x.lib, d:x.d, c:x.c}))}); }
+async function jgPaieRouverte(week){
+  const tous = await jgLire(true), n = [];
+  for(const e of tous.filter(e=>e.source==='Paie' && e.ref.startsWith('PAIE '+week+' ') && !e.annule && !e.annuleePar)) n.push(await jgAnnuler(e, null, 'paie rouverte pour correction'));
+  return n; }
+async function jgRemise(compteCle, montant, date, desc, ref){
+  await paieGLLire(false); const m = jgR2(jgNum(montant)); if(!(m>0)) return '';
+  return jgAjouter({date, desc, source:'Remise', ref, lignes:[{compte:paieGLNo(compteCle), desc, d:m, c:0}, {compte:paieGLNo('banque'), desc, d:0, c:m}]}); }
+// Nature d'un compte : solde normal au débit (actif, dépenses) ou au crédit (passif, capital, revenus)
+const jgNatureDebit = (no, plan) => { const p = plan[no]; const cat = p ? p.cat : ''; if(cat) return /actif|d[ée]pense/i.test(cat); const n = +no; return n<2000 || n>=5000; };
+function jgCsv(ecritures, plan){
+  const q = v => '"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const L = [['Écriture','Date','Compte','Nom du compte','Description','Débit','Crédit','Source','Référence','Annule'].map(q).join(';')];
+  ecritures.forEach(e=>e.lignes.forEach(l=>L.push([e.no, e.date, l.compte, (plan[l.compte]||{}).nom||'', l.desc, l.d ? l.d.toFixed(2).replace('.',',') : '', l.c ? l.c.toFixed(2).replace('.',',') : '', e.source, e.ref, e.annule].map(q).join(';'))));
+  const b = new Blob(['﻿'+L.join('\r\n')], {type:'text/csv;charset=utf-8'}), a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = 'journal-general-'+localDateStr(new Date())+'.csv'; document.body.appendChild(a); a.click(); a.remove(); }
+
+function JgFormulaire({plan, modele, onFermer, onFait}){
+  const comptes = Object.values(plan).sort((a,b)=>a.no.localeCompare(b.no));
+  const vide = () => ({compte:'', desc:'', d:'', c:''});
+  const [f,setF]=useState(()=>modele || {date:localDateStr(new Date()), desc:'', piece:'', lignes:[vide(), vide()]});
+  const [etat,setEtat]=useState('');
+  const setL = (i, k, v) => setF(x=>({...x, lignes:x.lignes.map((l,j)=>j===i ? {...l, [k]:v, ...(k==='d' && v ? {c:''} : {}), ...(k==='c' && v ? {d:''} : {})} : l)}));
+  const td = jgR2(f.lignes.reduce((t,l)=>t+jgNum(l.d),0)), tc = jgR2(f.lignes.reduce((t,l)=>t+jgNum(l.c),0)), ecart = jgR2(td-tc);
+  const actives = f.lignes.filter(l=>l.compte.trim() && (jgNum(l.d) || jgNum(l.c)));
+  const inconnus = actives.filter(l=>!plan[l.compte.trim()]).map(l=>l.compte);
+  const ok = actives.length>=2 && Math.abs(ecart)<0.005 && td>0 && !inconnus.length && /^\d{4}-\d{2}-\d{2}$/.test(f.date);
+  const deposer = async fichier => { if(!fichier) return; setEtat('Dépôt de la pièce…');
+    try{ if(!peutDeposer()){ await requestToken('consent'); if(!peutDeposer()) throw new Error('Permission Drive refusée'); }
+      const r = await driveDeposer(fichier, await driveDossier('Saran CRM — Journal général')); setF(x=>({...x, piece:r.id})); setEtat(''); }
+    catch(e){ setEtat(''); alert('Impossible de déposer la pièce : '+apiErrMsg(e)); } };
+  const enregistrer = async () => { setEtat('Enregistrement…');
+    try{ const no = await jgAjouter({date:f.date, desc:f.desc, piece:f.piece, source:f.ouverture ? 'Ouverture' : 'Manuel', ref:f.ouverture ? 'OUVERTURE '+f.date : '',
+        lignes:actives.map(l=>({compte:l.compte.trim(), desc:l.desc || f.desc, d:jgNum(l.d), c:jgNum(l.c)}))});
+      setEtat(''); onFait(no); }
+    catch(e){ setEtat(''); alert(apiErrMsg(e)); } };
+  return <Modal title={f.ouverture ? 'Écriture d\'ouverture' : 'Nouvelle transaction'} onClose={onFermer} tresLarge>
+    <datalist id="jg-comptes">{comptes.map(c=><option key={c.no} value={c.no}>{c.no} — {c.nom}</option>)}</datalist>
+    {f.ouverture && <div className="muted" style={{fontSize:12.5,marginBottom:8}}>Inscris le solde de chaque compte au {f.date} (bilan de ta comptable au 30 juin) : actifs au débit ; passifs et capital au crédit. Les lignes laissées vides sont ignorées. La différence va normalement dans 3200 Bénéfices non répartis.</div>}
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'flex-end',marginBottom:8}}>
+      <label style={{fontSize:12}}>Date<br/><input type="date" value={f.date} min={JG_DEBUT} onChange={e=>setF({...f, date:e.target.value})}/></label>
+      <label style={{fontSize:12,flex:'1 1 300px'}}>Description<br/><input value={f.desc} onChange={e=>setF({...f, desc:e.target.value})} placeholder="ex. Virement de la marge de crédit au compte Desjardins" style={{width:'100%'}}/></label>
+      <label className="btn btn-sm" style={{cursor:'pointer'}}>📎 {f.piece ? 'Pièce jointe ✓' : 'Joindre une pièce'}<input type="file" accept="application/pdf,image/*" style={{display:'none'}} onChange={e=>deposer(e.target.files[0])}/></label>
+    </div>
+    <div style={{maxHeight:'55vh',overflow:'auto'}}><table style={{width:'100%',fontSize:13,borderCollapse:'collapse'}}>
+      <thead><tr><th style={{textAlign:'left'}}>Compte</th><th style={{textAlign:'left'}}>Nom du compte</th><th style={{textAlign:'left'}}>Description de la ligne</th><th style={{textAlign:'right'}}>Débit</th><th style={{textAlign:'right'}}>Crédit</th><th></th></tr></thead>
+      <tbody>{f.lignes.map((l,i)=><tr key={i} style={{borderTop:'1px solid var(--border)'}}>
+        <td><input list="jg-comptes" value={l.compte} onChange={e=>setL(i,'compte',e.target.value.split(' ')[0])} style={{width:80}} placeholder="no"/></td>
+        <td style={{fontSize:12,color:l.compte && !plan[l.compte.trim()] ? 'var(--danger)' : undefined}}>{l.compte ? ((plan[l.compte.trim()]||{}).nom || 'compte inconnu') : ''}</td>
+        <td><input value={l.desc} onChange={e=>setL(i,'desc',e.target.value)} placeholder={f.desc} style={{width:'100%'}}/></td>
+        <td><input value={l.d} onChange={e=>setL(i,'d',e.target.value)} inputMode="decimal" style={{width:100,textAlign:'right'}}/></td>
+        <td><input value={l.c} onChange={e=>setL(i,'c',e.target.value)} inputMode="decimal" style={{width:100,textAlign:'right'}}/></td>
+        <td><button className="btn btn-sm" title="Retirer la ligne" onClick={()=>setF(x=>({...x, lignes:x.lignes.filter((_,j)=>j!==i)}))}>✕</button></td></tr>)}
+        <tr style={{borderTop:'2px solid var(--border)',fontWeight:700}}><td colSpan={3}>Total{Math.abs(ecart)>=0.005 ? <span style={{color:'var(--danger)',fontWeight:400}}> — écart {cvMoney(ecart)}</span> : td>0 ? <span style={{color:'var(--ok, #1a7f37)',fontWeight:400}}> — balancé</span> : ''}</td>
+          <td style={{textAlign:'right'}}>{cvMoney(td)}</td><td style={{textAlign:'right'}}>{cvMoney(tc)}</td><td></td></tr></tbody></table></div>
+    <div style={{display:'flex',gap:8,marginTop:10,alignItems:'center',flexWrap:'wrap'}}>
+      <button className="btn btn-sm" onClick={()=>setF(x=>({...x, lignes:[...x.lignes, vide()]}))}>＋ Ligne</button>
+      {Math.abs(ecart)>=0.005 && <button className="btn btn-sm" onClick={()=>setF(x=>({...x, lignes:[...x.lignes, {...vide(), d:ecart<0 ? (-ecart).toFixed(2) : '', c:ecart>0 ? ecart.toFixed(2) : ''}]}))}>＋ Ligne pour l'écart</button>}
+      <span style={{flex:1}}></span>
+      {inconnus.length>0 && <span style={{color:'var(--danger)',fontSize:12}}>Compte inconnu : {inconnus.join(', ')}</span>}
+      <span className="muted" style={{fontSize:12}}>{etat}</span>
+      <button className="btn btn-p" disabled={!ok || !!etat} onClick={enregistrer}>Enregistrer</button><button className="btn" onClick={onFermer}>Annuler</button>
+    </div>
+  </Modal>; }
+
+function JournalGeneralView(){
+  const [E,setE]=useState(null), [plan,setPlan]=useState({}), [err,setErr]=useState('');
+  const [vue,setVue]=useState('journal'), [mois,setMois]=useState(''), [q,setQ]=useState(''), [form,setForm]=useState(null), [msg,setMsg]=useState('');
+  const [compte,setCompte]=useState(''), [auDate,setAuDate]=useState(localDateStr(new Date()));
+  const lire = useCallback(async force=>{ setErr('');
+    try{ const [ecr, p] = await Promise.all([jgLire(force), lireCache(PLAN_COMPTABLE_ID, 'A1:D', force)]);
+      const P = {}; (p.result.values||[]).slice(1).forEach(x=>{ const no = String(x[0]||'').trim(); if(no) P[no] = {no, nom:String(x[1]||'').trim(), cat:String(x[2]||'').trim()}; });
+      setPlan(P); setE(ecr); }
+    catch(e){ setErr(apiErrMsg(e)); setE([]); } },[]);
+  useEffect(()=>{ lire(false); },[lire]);
+  if(!E) return <div className="card" style={{display:'flex',gap:10,alignItems:'center'}}><div className="spin"></div><span className="muted">Lecture du journal général…</span></div>;
+  const nomC = no => (plan[no]||{}).nom || '';
+  const moisL = []; for(let d = new Date(2026,6,1); localDateStr(d) <= localDateStr(new Date()); d.setMonth(d.getMonth()+1)) moisL.push(localDateStr(d).slice(0,7));
+  const fait = no => { setForm(null); setMsg(no ? 'Écriture '+no+' enregistrée.' : ''); lire(true); };
+  const ouverture = () => setForm({ouverture:true, date:JG_DEBUT, desc:'Écriture d\'ouverture au 1er juillet 2026', piece:'',
+    lignes:Object.values(plan).filter(c=>/actif|passif|capital/i.test(c.cat)).sort((a,b)=>a.no.localeCompare(b.no)).map(c=>({compte:c.no, desc:'Solde d\'ouverture — '+c.nom, d:'', c:''}))});
+  const dupliquer = e => setForm({date:localDateStr(new Date()), desc:e.desc, piece:'', lignes:e.lignes.map(l=>({compte:l.compte, desc:l.desc, d:l.d ? l.d.toFixed(2) : '', c:l.c ? l.c.toFixed(2) : ''}))});
+  const annuler = async e => { const motif = prompt('Annuler l\'écriture '+e.no+' par une écriture inverse (rien n\'est effacé).\nMotif :', ''); if(motif===null) return;
+    try{ const no = await jgAnnuler(e, null, motif); setMsg('Écriture '+e.no+' annulée par '+no+'.'); lire(true); }catch(x){ alert(apiErrMsg(x)); } };
+  const nq = cvNorm(q);
+  const filtre = E.filter(e=>(!mois || e.date.slice(0,7)===mois) && (!nq || cvNorm(e.no+' '+e.desc+' '+e.ref+' '+e.source+' '+e.lignes.map(l=>l.compte+' '+nomC(l.compte)+' '+l.desc).join(' ')).includes(nq)));
+  const th = {textAlign:'left',padding:'4px 6px',fontSize:12,borderBottom:'1px solid var(--border)'}, td = {padding:'3px 6px',fontSize:12.5}, tdn = {...td, textAlign:'right', whiteSpace:'nowrap'};
+  // Soldes par compte jusqu'à une date
+  const soldes = jusque => { const S = {}; E.forEach(e=>{ if(e.date > jusque) return; e.lignes.forEach(l=>{ const s = S[l.compte] = S[l.compte] || {d:0, c:0}; s.d += l.d; s.c += l.c; }); }); return S; };
+  const ouvertureFaite = E.some(e=>e.source==='Ouverture' && !e.annuleePar && !e.annule);
+  return <div>
+    <h2 className="fh" style={{margin:'0 0 4px',fontSize:20}}>Journal général</h2>
+    <div className="muted" style={{fontSize:13,marginBottom:10}}>Transactions en partie double depuis le 1er juillet 2026 ({E.length} écritures). Les paies approuvées et les remises DAS / CCQ payées s'inscrivent toutes seules. Une écriture ne se modifie pas : on l'annule par une écriture inverse.</div>
+    {err && <div className="card" style={{color:'var(--danger)',marginBottom:10}}>Impossible de lire le journal : {err}</div>}
+    {msg && <div className="card" style={{marginBottom:10,borderLeft:'3px solid var(--accent)'}}>{msg}</div>}
+    <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
+      {[['journal','Journal'],['compte','Grand livre par compte'],['balance','Balance de vérification']].map(([k,l])=><button key={k} className={'btn btn-sm'+(vue===k?' btn-p':'')} onClick={()=>setVue(k)}>{l}</button>)}
+      <span style={{flex:1}}></span>
+      <button className="btn btn-sm btn-p" onClick={()=>setForm({date:localDateStr(new Date()), desc:'', piece:'', lignes:[{compte:'',desc:'',d:'',c:''},{compte:'',desc:'',d:'',c:''}]})}>＋ Nouvelle transaction</button>
+      <button className="btn btn-sm" onClick={ouverture} title={ouvertureFaite ? 'Une écriture d\'ouverture existe déjà' : ''}>{ouvertureFaite ? '✓ ' : '＋ '}Écriture d'ouverture</button>
+      <button className="btn btn-sm" onClick={()=>jgCsv(vue==='journal' ? filtre : E, plan)}>⤓ Export CSV</button>
+      <button className="btn btn-sm" onClick={()=>lire(true)}>↻ Relire</button>
+    </div>
+    {vue==='journal' && <>
+      <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>
+        <select value={mois} onChange={e=>setMois(e.target.value)}><option value="">Tous les mois</option>{moisL.slice().reverse().map(m=><option key={m} value={m}>{m}</option>)}</select>
+        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Chercher (compte, description, no)…" style={{flex:'1 1 220px',padding:'5px 9px'}}/>
+      </div>
+      {!filtre.length && <div className="card muted">Aucune écriture{mois ? ' en '+mois : ''}. Commence par l'écriture d'ouverture au 1er juillet 2026, puis « ＋ Nouvelle transaction ».</div>}
+      {filtre.slice().reverse().map(e=><div key={e.no} className="card" style={{marginBottom:8,padding:'8px 10px',opacity:e.annuleePar ? 0.55 : 1}}>
+        <div style={{display:'flex',gap:8,alignItems:'baseline',flexWrap:'wrap'}}><b>{e.no}</b><span>{e.date}</span><span style={{flex:'1 1 200px'}}>{e.desc}</span>
+          <span className="muted" style={{fontSize:11.5}}>{e.source}{e.annule ? ' · annule '+e.annule : ''}{e.annuleePar ? ' · annulée par '+e.annuleePar : ''}</span>
+          {e.piece && <a className="btn btn-sm" href={'https://drive.google.com/file/d/'+e.piece+'/view'} target="_blank" rel="noopener">📎 Pièce</a>}
+          <button className="btn btn-sm" onClick={()=>dupliquer(e)} title="Nouvelle transaction avec les mêmes comptes">Dupliquer</button>
+          {!e.annuleePar && !e.annule && <button className="btn btn-sm" onClick={()=>annuler(e)}>Annuler</button>}</div>
+        <table style={{width:'100%',borderCollapse:'collapse',marginTop:4}}><tbody>{e.lignes.map((l,i)=><tr key={i} style={{borderTop:'1px solid var(--border)'}}>
+          <td style={{...td,width:60,paddingLeft:l.c ? 26 : 6}}>{l.compte}</td><td style={td}>{nomC(l.compte)}</td><td style={{...td,color:'var(--muted)'}}>{l.desc!==e.desc ? l.desc : ''}</td>
+          <td style={{...tdn,width:110}}>{l.d ? cvMoney(l.d) : ''}</td><td style={{...tdn,width:110}}>{l.c ? cvMoney(l.c) : ''}</td></tr>)}</tbody></table></div>)}
+    </>}
+    {vue==='compte' && (()=>{ const lignes = []; let solde = 0; const deb = jgNatureDebit(compte, plan);
+      E.forEach(e=>e.lignes.forEach(l=>{ if(l.compte!==compte) return; solde = jgR2(solde + (deb ? l.d - l.c : l.c - l.d)); lignes.push({e, l, solde}); }));
+      return <div className="card">
+        <datalist id="jg-comptes2">{Object.values(plan).sort((a,b)=>a.no.localeCompare(b.no)).map(c=><option key={c.no} value={c.no}>{c.no} — {c.nom}</option>)}</datalist>
+        <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:8,flexWrap:'wrap'}}><input list="jg-comptes2" value={compte} onChange={e=>setCompte(e.target.value.split(' ')[0])} placeholder="No de compte" style={{width:110}}/><b>{nomC(compte)}</b>
+          {compte && <span className="muted" style={{fontSize:12}}>solde normal au {deb ? 'débit' : 'crédit'}</span>}</div>
+        {!compte ? <div className="muted">Choisis un compte.</div> : !lignes.length ? <div className="muted">Aucun mouvement dans ce compte.</div> :
+        <table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Date</th><th style={th}>Écriture</th><th style={th}>Description</th><th style={{...th,textAlign:'right'}}>Débit</th><th style={{...th,textAlign:'right'}}>Crédit</th><th style={{...th,textAlign:'right'}}>Solde</th></tr></thead>
+          <tbody>{lignes.map(({e,l,solde},i)=><tr key={i} style={{borderTop:'1px solid var(--border)'}}><td style={td}>{e.date}</td><td style={td}>{e.no}</td><td style={td}>{l.desc || e.desc}</td><td style={tdn}>{l.d ? cvMoney(l.d) : ''}</td><td style={tdn}>{l.c ? cvMoney(l.c) : ''}</td><td style={{...tdn,fontWeight:600}}>{cvMoney(solde)}</td></tr>)}</tbody></table>}
+      </div>; })()}
+    {vue==='balance' && (()=>{ const S = soldes(auDate), nos = Object.keys(S).sort();
+      const L = nos.map(no=>{ const s = S[no], net = jgR2(s.d - s.c); return {no, d:net>0 ? net : 0, c:net<0 ? -net : 0}; }).filter(x=>x.d || x.c);
+      const td_ = jgR2(L.reduce((t,x)=>t+x.d,0)), tc_ = jgR2(L.reduce((t,x)=>t+x.c,0));
+      return <div className="card">
+        <div style={{display:'flex',gap:8,alignItems:'center',marginBottom:8}}>Balance de vérification au <input type="date" value={auDate} onChange={e=>setAuDate(e.target.value)}/></div>
+        {!L.length ? <div className="muted">Aucun solde à cette date.</div> :
+        <table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Compte</th><th style={th}>Nom</th><th style={{...th,textAlign:'right'}}>Débit</th><th style={{...th,textAlign:'right'}}>Crédit</th></tr></thead>
+          <tbody>{L.map(x=><tr key={x.no} style={{borderTop:'1px solid var(--border)',cursor:'pointer'}} onClick={()=>{ setCompte(x.no); setVue('compte'); }}><td style={td}>{x.no}</td><td style={td}>{nomC(x.no) || <span style={{color:'var(--danger)'}}>compte inconnu</span>}</td><td style={tdn}>{x.d ? cvMoney(x.d) : ''}</td><td style={tdn}>{x.c ? cvMoney(x.c) : ''}</td></tr>)}
+            <tr style={{borderTop:'2px solid var(--border)',fontWeight:700}}><td style={td} colSpan={2}>Total {Math.abs(td_-tc_)<0.005 ? '— balancé' : <span style={{color:'var(--danger)'}}>— écart {cvMoney(td_-tc_)}</span>}</td><td style={tdn}>{cvMoney(td_)}</td><td style={tdn}>{cvMoney(tc_)}</td></tr></tbody></table>}
+      </div>; })()}
+    {form && <JgFormulaire plan={plan} modele={form} onFermer={()=>setForm(null)} onFait={fait}/>}
+  </div>; }
+
 function PlanComptableView(){
   const [L,setL]=useState(null);
   const [err,setErr]=useState('');
@@ -20911,6 +21103,7 @@ function ComptabiliteView({cfg, cfgRep, refreshKey, contacts, toast, isDesktop, 
       {(estSuivi ? SUIVI_ONGLETS : CPT_ONGLETS).map(([k,l])=><button key={k} className={'btn btn-sm'+(onglet===k?' btn-p':'')} onClick={()=>choisir(k)}>{l}</button>)}
     </div>
     {onglet==='plan' && <PlanComptableView/>}
+    {onglet==='journal' && <JournalGeneralView/>}
     {onglet==='bord' && <ComptaTableauBord cfgRep={cfgRep} refreshKey={refreshKey} onAller={k=>{ setOnglet('grand'); setSous(k); window.scrollTo(0,0); }}/>}
     {onglet==='grand' && sous==='fourn' && <FournisseursView key={'f'+(cles.fourn||0)} cfg={cfgRep} refreshKey={refreshKey} isDesktop={isDesktop}/>}
     {onglet==='clients' && <>
