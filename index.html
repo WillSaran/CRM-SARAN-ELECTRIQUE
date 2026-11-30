@@ -222,7 +222,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v708';   // v694 : v693 + Thor (discussion agenda dans l'en-tête) réunis
+const APP_VERSION = 'v709';   // v694 : v693 + Thor (discussion agenda dans l'en-tête) réunis
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -17450,14 +17450,17 @@ function useClientsData(cfg, refreshKey){
         const fh=(facRows[0]||[]).map(h=>cvNorm(h)), fc=re=>fh.findIndex(h=>re.test(h));
         const fx={num:fc(/^facture/),date:fc(/^date/),cli:fc(/^client/),po:fc(/^po$/),nom:fc(/^nom/),desc:fc(/^description/),ht:fc(/^montant/),ttc:fc(/^total/),env:fc(/^envoyee/),pdf:fc(/^pdf/),st:fc(/^statut/),esc:fc(/^escompte/),plog:fc(/^payelogiciel/)};   // v230 : Escompte (lu dans le PDF par le script)
         const fg=(r,k)=> fx[k]>=0 ? (r[fx[k]]||'').trim() : '';
-        const factures={};
+        const factures={}, facAvant={};   // v709 : facAvant = factures d'avant le 1er juillet (hors comptabilité) — servent seulement à comparer un PO commencé avant
         facRows.slice(1).forEach((r,i)=>{ const n=fg(r,'num'); if(!n) return; const st=cvNorm(fg(r,'st'));
-          if(fg(r,'date') && fg(r,'date').slice(0,10) < PAI_DEBUT && !(fg(r,'env') && fg(r,'env').slice(0,10) >= PAI_DEBUT)) return;   // v190-191 : datée ET envoyée avant le 1er juillet = pas dans le CRM
+          if(fg(r,'date') && fg(r,'date').slice(0,10) < PAI_DEBUT && !(fg(r,'env') && fg(r,'env').slice(0,10) >= PAI_DEBUT)){   // v190-191 : datée ET envoyée avant le 1er juillet = pas dans le CRM
+            if(fg(r,'po')) facAvant[n]={num:n, date:fg(r,'date'), po:fg(r,'po').toUpperCase().replace(/^PO/,'P0'), nom:fg(r,'nom'), desc:fg(r,'desc'), ht:cvNum(fg(r,'ht')), ttc:cvNum(fg(r,'ttc')), pdf:fg(r,'pdf'), annulee:/^annul/.test(st), avant:true};
+            return; }
           factures[n]={num:n, row:i+2, escompte:Math.max(0, cvNum(fg(r,'esc'))||0), payeLog:Math.max(0, cvNum(fg(r,'plog'))||0), date:fg(r,'date'), client:fg(r,'cli'), po:fg(r,'po'), nom:fg(r,'nom'), desc:fg(r,'desc'), ht:cvNum(fg(r,'ht')), ttc:cvNum(fg(r,'ttc')), envoi:fg(r,'env'), pdf:fg(r,'pdf'),
             statut:fg(r,'st'), annulee:/^annul/.test(st), ok:/^(ok|correct|verifie)/.test(st)}; });
         // Colonne « Statut » du registre (créée par le CRM au premier clic si elle n'existe pas encore).
         // v180 : payée / partielle / à recevoir (onglet « Paiements », confirmés seulement)
         try{ Object.values(paiementsAnalyser(factures, paiLirePaiements(paRows||[])).F).forEach(x=>{ if(factures[x.num]){ factures[x.num].etatPaie = x.etat; factures[x.num].paye = x.paye; factures[x.num].remplaceePar = x.remplaceePar; factures[x.num].payeLogiciel = x.payeLogiciel; } }); }catch(e){}
+        Object.defineProperty(factures,'__avant',{value: facAvant, enumerable:false});
         Object.defineProperty(factures,'__statutCol',{value: fx.st>=0 ? fx.st : Math.max(fh.length, 10), enumerable:false});
         Object.defineProperty(factures,'__statutHeader',{value: fx.st>=0, enumerable:false});
         const head=(regRows[0]||[]).map(h=>cvNorm(h));
@@ -17586,6 +17589,9 @@ function cvBuildClients(events, registry, factures){
     const fromPO = posJ.length ? Object.values(factures).filter(f=>f.po && posJ.includes(f.po)).map(f=>f.num) : [];
     j.factures = [...new Set([...j.events.flatMap(e=>String(e.fac).split(/[\s,–-]+/).filter(t=>/\d/.test(t) && facConnue(t, factures))), ...fromPO])].sort();
     j.billed = j.factures.reduce((t,f)=>t+((factures[f]&&!factures[f].annulee&&factures[f].ht)||0),0);
+    // v709 : PO commencé avant le 1er juillet (ex. rough en avril) — ses vieilles factures comptent dans le facturé du PO, pas dans la comptabilité
+    j.facturesAvant = posJ.length ? Object.values(factures.__avant||{}).filter(f=>!f.annulee && posJ.includes(f.po) && !j.factures.includes(f.num)).sort((a,b)=>String(a.num).localeCompare(String(b.num))) : [];
+    j.billed += j.facturesAvant.reduce((t,f)=>t+(f.ht||0),0);
     j.crew = [...new Set(j.events.flatMap(e=>e.crew))];
     j.address = (j.reg && [j.reg.adresse,j.reg.ville].filter(Boolean).join(', ')) || (j.events.find(e=>e.location)||{}).location || '';
     // v377 : la facture inscrite sur le passage a-t-elle été envoyée ? (registre lu seulement — sans registre, on ne juge pas)
@@ -18220,7 +18226,14 @@ function ClientJobDetail({job, clients, factures, appels, courriels, achats, fac
     {enModal && !nbAch && <div className="muted" style={{fontSize:13}}>Aucun achat de fournisseur associé à cette job.</div>}
     </>}
     {vu('factures') && <>
-    {enModal && !job.factures.length && <div className="muted" style={{fontSize:13,marginBottom:8}}>Aucune facture pour cette job.</div>}
+    {enModal && !job.factures.length && !(job.facturesAvant||[]).length && <div className="muted" style={{fontSize:13,marginBottom:8}}>Aucune facture pour cette job.</div>}
+    {(job.facturesAvant||[]).length>0 && <div style={{marginBottom:10}}>
+      <div className="fh" style={{fontSize:14,margin:'4px 0 6px'}}>Factures d'avant le 1er juillet <span className="muted" style={{fontWeight:400,fontSize:12}}>(même PO — comptent dans le facturé du PO, pas dans la comptabilité)</span></div>
+      {job.facturesAvant.map(f=><div key={f.num} style={{padding:'6px 0',borderBottom:'1px solid var(--border)',fontSize:13}}>
+        <b>#{f.num}</b> · <b>{cvMoney(f.ht)}</b>{f.desc ? ' · '+f.desc : ''}
+        {f.pdf && <a href={'https://drive.google.com/file/d/'+f.pdf+'/view'} target="_blank" rel="noopener" style={{color:'var(--accent)',marginLeft:8,fontSize:12}}>PDF ↗</a>}
+        {f.date && <div className="muted" style={{fontSize:12}}>Datée du {cvFmtDay(f.date)}</div>}</div>)}
+    </div>}
     {job.factures.length>0 && <div style={{marginBottom:10}}>
       <div className="fh" style={{fontSize:14,margin:'4px 0 6px'}}>Factures</div>
       {job.factures.map(n=>{ const f=factures[n]; return <div key={n} style={{padding:'6px 0',borderBottom:'1px solid var(--border)',fontSize:13}}>
