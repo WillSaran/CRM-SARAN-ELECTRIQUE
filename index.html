@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v726';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v727';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -5769,47 +5769,87 @@ function paieCalcul(r, fin, prior){
 }
 const talonEsc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const talonArg = x => (Math.round((x||0)*100)/100).toLocaleString('fr-CA',{minimumFractionDigits:2, maximumFractionDigits:2})+' $';
-// v625 : talon sur une page 8½ × 11 — retenues avec cumul de l'année à gauche, contributions de l'employeur à droite
+// v727 : talon de paie professionnel, pleine page 8½ × 11 (inspiré du talon de l'ACQ) — employeur et employé en en-tête, n° de paiement, gains pleine largeur,
+//        retenues + sommaire côte à côte. Les coordonnées de l'employeur viennent de l'onglet privé « Employeur » (jamais dans le code). NAS masqué.
+const PAIE_EMP_ONGLET = 'Employeur';
+const PAIE_EMP_CHAMPS = [['nom','Nom de l\'entreprise'],['adresse','Adresse'],['ville','Ville, province, code postal'],['tel','Téléphone'],['courriel','Courriel'],['rbq','No RBQ'],['ccq','No employeur CCQ'],['noDepart','Dernier no de paiement de l\'ACQ (les talons du CRM continuent à partir du suivant)']];
+let PAIE_EMP = {};
+async function paieEmpLire(force){ try{ const r = await lireCache(DOSSIERS_EMP_ID, qSheet(PAIE_EMP_ONGLET)+'!A1:B', force); const o = {}; (r.result.values||[]).slice(1).forEach(x=>{ if(x[0]) o[x[0]] = String(x[1]||''); }); PAIE_EMP = o; }catch(e){} return PAIE_EMP; }
+async function paieEmpEcrire(o){
+  await ensureSheetsExist(DOSSIERS_EMP_ID, [{name:PAIE_EMP_ONGLET, headers:['Clé','Valeur']}]);
+  await window.gapi.client.sheets.spreadsheets.values.update({spreadsheetId:DOSSIERS_EMP_ID, range:qSheet(PAIE_EMP_ONGLET)+'!A1', valueInputOption:'RAW', resource:{values:[['Clé','Valeur']].concat(PAIE_EMP_CHAMPS.map(([k])=>[k, String(o[k]||'')]))}});
+  PAIE_EMP = {...o}; }
+function PaieEmpModal({onClose}){
+  const [f,setF]=useState({...PAIE_EMP}), [etat,setEtat]=useState('');
+  const sauver = async () => { setEtat('Enregistrement…'); try{ await paieEmpEcrire(f); setEtat(''); onClose(true); }catch(e){ setEtat('Erreur : '+apiErrMsg(e)); } };
+  return <Modal title="Employeur — en-tête des talons de paie" onClose={()=>onClose(false)}>
+    <div className="muted" style={{fontSize:12,marginBottom:8}}>Ces renseignements sont gardés dans la feuille privée de la paie (onglet « Employeur ») et imprimés en haut de chaque talon.</div>
+    <div style={{display:'grid',gap:8}}>{PAIE_EMP_CHAMPS.map(([k,l])=><label key={k} style={{fontSize:12}}>{l}<br/><input value={f[k]||''} onChange={e=>setF({...f,[k]:e.target.value})} style={{width:'100%'}}/></label>)}</div>
+    <div style={{display:'flex',gap:8,marginTop:10,alignItems:'center'}}><button className="btn btn-p" onClick={sauver} disabled={!!etat}>Enregistrer</button><button className="btn" onClick={()=>onClose(false)}>Annuler</button><span className="muted" style={{fontSize:12}}>{etat}</span></div>
+  </Modal>; }
 const TALON_CUM = [[/^Impôt fédéral/,'fed'],[/^Impôt du Québec/,'qc'],[/^RRQ supplémentaire/,'rrq2'],[/^RRQ/,'rrq'],[/^Assurance-emploi/,'ae'],[/^RQAP/,'rqap'],[/^CCQ — assurance/,'ccqAss'],[/^CCQ — taxe/,'ccqTaxe'],[/^CCQ — retraite/,'ccqRet'],[/^CCQ — prélèvement/,'ccqPrel'],[/^CCQ — contribution sectorielle/,'ccqSect'],[/^Cotisation syndicale/,'synd']];
 function talonHtml(r, P, statut){
-  const c = r.calc, e = r.e||{}, E = talonEsc, A = talonArg, cumOk = !!c.cumul, pr = (c.cumul||{}).prior || {};
-  const pd = 'padding:2px 5px', td = 'style="'+pd+'"', tdn = 'style="text-align:right;white-space:nowrap;'+pd+'"', th = 'style="background:#eef1f4;text-align:left;'+pd+'"', thn = 'style="background:#eef1f4;text-align:right;white-space:nowrap;'+pd+'"';
-  const tr = 'style="border-top:1px solid #e3e6ea"', tot = 'style="border-top:1.5px solid #333;font-weight:700"', tbl = 'style="width:100%;border-collapse:collapse;font-size:10.5px;margin-bottom:6px"';
+  const c = r.calc, e = r.e||{}, E = talonEsc, A = talonArg, pr = (c.cumul||{}).prior || {}, emp = PAIE_EMP || {}, ok = statut==='Approuvée';
+  const noPaie = P.noDe ? P.noDe(r) : '', an = (c.cumul||{}).an || String(P.paye||'').slice(0,4);
   const cumDe = x => { const k = (TALON_CUM.find(([re])=>re.test(x.lib))||[])[1]; return k ? (k==='rrq' ? (pr.rrq||0)-(pr.rrq2||0) : (pr[k]||0)) + x.m : null; };
   const cumBrut = (pr.sal||0) + c.brut;
-  const gains = '<table '+tbl+'><thead><tr><th '+th+'>Gains</th><th '+thn+'>Heures</th><th '+thn+'>Taux</th><th '+thn+'>Montant</th><th '+thn+'>Cumul de l\'année</th></tr></thead><tbody>'
-    + c.gains.map(x=>'<tr '+tr+'><td '+td+'>'+E(x.lib)+'</td><td '+tdn+'>'+(x.h ? prepNb(x.h) : '')+'</td><td '+tdn+'>'+(x.tx ? A(x.tx) : '')+'</td><td '+tdn+'>'+A(x.m)+'</td><td '+tdn+'></td></tr>').join('')
-    + '<tr '+tot+'><td '+td+' colspan="3">Total des gains (brut)</td><td '+tdn+'>'+A(c.brut)+'</td><td '+tdn+'>'+(cumBrut!=null ? A(cumBrut) : '—')+'</td></tr>'
-    + c.imposables.map(x=>'<tr style="border-top:1px solid #e3e6ea;color:#555"><td '+td+' colspan="3"><i>'+E(x.lib)+' — non versé</i></td><td '+tdn+'><i>'+A(x.m)+'</i></td><td '+tdn+'></td></tr>').join('')
-    + (c.vacHB ? (()=>{ const v = c.vacHB, dF = d => d.getDate()+(d.getDate()===1?'er':'')+' '+VAC_MOIS[d.getMonth()]+' '+d.getFullYear(); return '<tr '+tr+' style="color:#333"><td '+td+' colspan="5"><b>Banque de vacances</b> — année du '+dF(v.deb)+' au '+dF(v.finAn)+' (droit '+prepNb(v.droit)+' h / an) : solde avant cette paie <b>'+prepNb(v.soldeAvant)+' h</b> · prises cette paie <b>'+prepNb(v.prisesPaie)+' h</b> · prises dans l\'année '+prepNb(v.prisesAnnee)+' h · <b>solde '+prepNb(v.solde)+' h ('+nbFr(v.semaines,1)+' sem.)</b>'+(v.depart ? '' : ' <span style="color:#b26a00">— solde de départ non inscrit au dossier</span>')+'</td></tr>'; })() : '')
-    + (c.vacSolde!=null ? '<tr '+tr+' style="color:#555"><td '+td+' colspan="3"><i>Vacances accumulées ('+nbFr(cvNum(e.vacPct)||0,0)+' %) — non versées, mises de côté</i></td><td '+tdn+'><i>'+A(c.vacAcq)+'</i></td><td '+tdn+'><i>'+(cumOk||c.vacAcqCum!=null ? A(c.vacAcqCum) : '')+'</i></td></tr>'
-      + '<tr style="color:#555"><td '+td+' colspan="3"><i>Solde de vacances à prendre</i></td><td '+tdn+'><i>'+A(c.vacSolde)+'</i></td><td '+tdn+'></td></tr>' : '')
-    + c.nonImp.map(x=>'<tr '+tr+'><td '+td+' colspan="3">'+E(x.lib)+' (remboursement non imposable)</td><td '+tdn+'>'+A(x.m)+'</td><td '+tdn+'></td></tr>').join('')
+  const bd = '#c9d1d9', fonce = '#1f2933', pale = '#f3f5f7';
+  const cel = 'padding:5px 9px', n_ = 'text-align:right;white-space:nowrap;'+cel, ligne = 'border-top:1px solid #e3e7eb';
+  const th = (t, droite) => '<th style="background:'+fonce+';color:#fff;font-weight:600;font-size:10.5px;letter-spacing:.3px;text-transform:uppercase;'+(droite ? n_ : 'text-align:left;'+cel)+'">'+t+'</th>';
+  const tbl = 'width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid '+bd;
+  const lab = t => '<div style="font-size:9px;text-transform:uppercase;letter-spacing:.6px;color:#6b7785;margin-bottom:1px">'+t+'</div>';
+  const nas = e.nas ? '*** *** '+String(e.nas).replace(/\D/g,'').slice(-3) : '';
+  const metier = r.ccq ? ['Électricien', e.classe].filter(Boolean).join(' — ') : (e.titre || 'Bureau');
+  const adr = [e.adresse, [e.ville, e.cp].filter(Boolean).join(' ')].filter(Boolean);
+  // En-tête
+  let h = '<div style="font:12.5px Arial,Helvetica,sans-serif;color:#111;width:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact">'
+    + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">'
+    +   '<div style="display:flex;gap:12px;align-items:flex-start"><img src="'+SARAN_LOGO+'" alt="" style="height:64px;width:auto">'
+    +     '<div style="line-height:1.35">'+lab('Employeur')+'<div style="font-size:13px;font-weight:700">'+E(emp.nom || 'Saran Électrique inc.')+'</div>'
+    +       (emp.adresse ? '<div>'+E(emp.adresse)+'</div>' : '')+(emp.ville ? '<div>'+E(emp.ville)+'</div>' : '')
+    +       '<div style="font-size:10.5px;color:#444;margin-top:2px">'+[emp.tel && 'Tél. '+E(emp.tel), emp.rbq && 'RBQ '+E(emp.rbq), emp.ccq && 'CCQ '+E(emp.ccq)].filter(Boolean).join(' &nbsp;·&nbsp; ')+'</div></div></div>'
+    +   '<div style="text-align:right;min-width:250px"><div style="font-size:20px;font-weight:800;letter-spacing:.5px">TALON DE PAIE</div>'
+    +     '<table style="margin-left:auto;margin-top:6px;border-collapse:collapse;font-size:11px">'
+    +       [['No de paiement', noPaie || '—'], ['Période de paie', E(P.du)], ['Paie', E(P.pp)+' — '+an], ['Date de paiement', '<b>'+E(P.payeTxt)+'</b>']].map(([k,v])=>'<tr><td style="color:#6b7785;padding:1px 8px 1px 0;text-align:right">'+k+'</td><td style="padding:1px 0;text-align:right;font-weight:600">'+v+'</td></tr>').join('')
+    +     '</table></div></div>'
+    // Employé
+    + '<div style="display:flex;justify-content:space-between;gap:16px;background:'+pale+';border:1px solid '+bd+';border-radius:4px;padding:8px 12px;margin:10px 0 12px">'
+    +   '<div style="line-height:1.35">'+lab('Employé')+'<div style="font-size:13px;font-weight:700">'+E(r.nom)+'</div>'+adr.map(x=>'<div>'+E(x)+'</div>').join('')+'</div>'
+    +   '<table style="border-collapse:collapse;font-size:11px;align-self:center">'
+    +     [['Métier / poste', E(metier)], r.ccq && e.ccqSecteur ? ['Secteur', E(e.ccqSecteur)] : null, nas ? ['NAS', nas] : null, ['Statut', ok ? '<span style="color:#1a7f37">Paie approuvée</span>' : '<span style="color:#b26a00">Brouillon — à valider</span>']].filter(Boolean).map(([k,v])=>'<tr><td style="color:#6b7785;padding:1px 10px 1px 0">'+k+'</td><td style="padding:1px 0;font-weight:600">'+v+'</td></tr>').join('')
+    +   '</table></div>';
+  // Gains
+  h += '<table style="'+tbl+';margin-bottom:12px"><thead><tr>'+th('Gains')+th('Heures',1)+th('Taux',1)+th('Montant',1)+th('Cumul '+an,1)+'</tr></thead><tbody>'
+    + c.gains.map(x=>'<tr style="'+ligne+'"><td style="'+cel+'">'+E(x.lib)+'</td><td style="'+n_+'">'+(x.h ? prepNb(x.h) : '')+'</td><td style="'+n_+'">'+(x.tx ? A(x.tx) : '')+'</td><td style="'+n_+'">'+A(x.m)+'</td><td style="'+n_+'"></td></tr>').join('')
+    + c.nonImp.map(x=>'<tr style="'+ligne+'"><td style="'+cel+'">'+E(x.lib)+' <span style="color:#6b7785">(remboursement non imposable)</span></td><td style="'+n_+'"></td><td style="'+n_+'"></td><td style="'+n_+'">'+A(x.m)+'</td><td style="'+n_+'"></td></tr>').join('')
+    + '<tr style="border-top:1.5px solid #333;background:'+pale+';font-weight:700"><td style="'+cel+'" colspan="3">Total des gains (brut)</td><td style="'+n_+'">'+A(c.brut)+'</td><td style="'+n_+'">'+A(cumBrut)+'</td></tr>'
+    + c.imposables.map(x=>'<tr style="'+ligne+';color:#555"><td style="'+cel+'" colspan="3"><i>'+E(x.lib)+' — non versé</i></td><td style="'+n_+'"><i>'+A(x.m)+'</i></td><td style="'+n_+'"></td></tr>').join('')
     + '</tbody></table>';
-  const ret = '<table '+tbl+'><thead><tr><th '+th+'>Retenues</th><th '+thn+'>Cette paie</th><th '+thn+'>Cumul</th></tr></thead><tbody>'
-    + c.retenues.map(x=>{ const cu = cumDe(x); return '<tr '+tr+'><td '+td+'>'+E(x.lib)+'</td><td '+tdn+'>'+A(x.m)+'</td><td '+tdn+'>'+(cu!=null ? A(cu) : '—')+'</td></tr>'; }).join('')
-    + '<tr '+tot+'><td '+td+'>Total des retenues</td><td '+tdn+'>'+A(c.totRet)+'</td><td '+tdn+'></td></tr>'
-    + (c.vacCcq ? '<tr><td colspan="3" style="background:#eef1f4;font-weight:700;'+pd+'">CCQ</td></tr><tr '+tr+'><td '+td+' style="color:#444">Vacances et fériés '+nbFr(cvNum(e.vacPct)||PAIE_CCQ_AV.vac,0)+' % — remis à la CCQ<div style="font-size:9px;color:#666">La CCQ les paie avant les vacances d\'été et d\'hiver. Inclus dans le calcul des retenues ; pas soustrait du net.</div></td><td '+tdn+'><i>'+A(c.vacCcq)+'</i></td><td '+tdn+'>'+A((pr.vacCcq||0)+c.vacCcq)+'</td></tr>' : '')
-    + '</tbody></table>';
-  const pat = '<table '+tbl+'><thead><tr><th '+th+'>Contributions de l\'employeur</th><th '+thn+'>Montant</th></tr></thead><tbody>'
-    + (()=>{ const ccqL = c.pat.filter(x=>/^(CCQ|AECQ)/.test(x.lib)), ccqT = ccqL.reduce((t,x)=>t+x.m,0);   // v626 : CCQ regroupée en une ligne (le détail reste dans le calcul)
-        return c.pat.filter(x=>!/^(CCQ|AECQ)/.test(x.lib)).concat(ccqL.length ? [{lib:'CCQ — contribution employeur', m:Math.round(ccqT*100)/100}] : [])
-          .map(x=>'<tr '+tr+'><td '+td+'>'+E(x.lib)+'</td><td '+tdn+'>'+A(x.m)+'</td></tr>').join(''); })()
-    + '<tr '+tot+'><td '+td+'>Total des contributions</td><td '+tdn+'>'+A(c.totPat)+'</td></tr></tbody></table>';
-  return '<div style="font:10.5px Arial,sans-serif;color:#111;max-width:780px;-webkit-print-color-adjust:exact;print-color-adjust:exact">'
-    + '<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:4px;margin-bottom:6px;gap:10px"><div style="display:flex;gap:8px;align-items:center"><img src="'+SARAN_LOGO+'" alt="Saran Électrique" style="height:52px;width:auto"><div><div style="font-size:10px;color:#555">Saran Électrique inc.</div><div style="font-size:14px;font-weight:700">Talon de paie</div><div style="font-size:11px">Semaine du : <b>'+E(P.du)+'</b> &nbsp;<b>'+E(P.pp)+'</b></div><div style="font-size:11px">Payable le : <b>'+E(P.payeTxt)+'</b></div></div></div>'
-    + '<div style="text-align:right"><div style="font-size:14px;font-weight:700">'+E(r.nom)+'</div><div style="font-size:11px">'+E(r.ccq ? ['Électricien', e.classe, e.ccqSecteur].filter(Boolean).join(' · ') : ['Bureau', e.titre].filter(Boolean).join(' · '))+'</div>'
-    + '<div style="font-size:10px;color:'+(statut==='Approuvée' ? '#1a7f37' : '#b26a00')+'">'+(statut==='Approuvée' ? 'Paie approuvée' : 'Brouillon — estimation, à valider')+'</div>'+'<div style="font-size:9.5px;color:#666">Cumuls '+E(c.cumul.an)+' : paies approuvées + cette paie</div>'+'</div></div>'
-    + gains
-    // v722 : les contributions de l'employeur ne sont plus sur le talon remis à l'employé (comme l'ACQ) : elles restent dans le rapport de paie et les remises DAS / CCQ
-    + '<div style="max-width:520px">'+ret
-      + '<div style="display:flex;justify-content:space-between;background:#111;color:#fff;padding:6px 8px;font-size:13px;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact"><span>Net à verser</span><span>'+A(c.net)+'</span></div></div>'
-    + '<div style="margin-top:6px;font-size:10px;border-top:1px solid #ccc;padding-top:4px">Banque d\'heures : mises en banque <b>'+(r.enBanque ? '+'+prepNb(r.enBanque)+' h' : '0 h')+'</b> · prises <b>'+(r.banqueUtil ? '−'+prepNb(r.banqueUtil)+' h' : '0 h')+'</b>'
-      + (c.vacSolde!=null ? ' &nbsp;|&nbsp; Vacances : acquises cette paie <b>'+A(c.vacAcq)+'</b>'+(c.vacPris ? ' · prises <b>'+A(c.vacPris)+'</b>' : '')+' · solde <b>'+A(c.vacSolde)+'</b>' : '')
-+'</div>'
-    + (r.note ? '<div style="font-size:10px;margin-top:2px">Note : '+E(r.note)+'</div>' : '')
-    + (statut==='Approuvée' ? '' : '<div style="margin-top:4px;font-size:9px;color:#666">Brouillon calculé par le CRM avec les taux '+(c.conf ? '' : 'provisoires ')+'des gouvernements et les taux CCQ du dossier.</div>')
+  // Retenues | Sommaire + vacances
+  const ret = '<table style="'+tbl+'"><thead><tr>'+th('Retenues')+th('Cette paie',1)+th('Cumul '+an,1)+'</tr></thead><tbody>'
+    + c.retenues.map(x=>{ const cu = cumDe(x); return '<tr style="'+ligne+'"><td style="'+cel+'">'+E(x.lib)+'</td><td style="'+n_+'">'+A(x.m)+'</td><td style="'+n_+'">'+(cu!=null ? A(cu) : '')+'</td></tr>'; }).join('')
+    + '<tr style="border-top:1.5px solid #333;background:'+pale+';font-weight:700"><td style="'+cel+'">Total des retenues</td><td style="'+n_+'">'+A(c.totRet)+'</td><td style="'+n_+'"></td></tr></tbody></table>';
+  const remb = c.nonImp.reduce((t,x)=>t+x.m,0);
+  const somm = '<table style="'+tbl+'"><thead><tr>'+th('Sommaire')+th('Montant',1)+'</tr></thead><tbody>'
+    + '<tr style="'+ligne+'"><td style="'+cel+'">Gains bruts</td><td style="'+n_+'">'+A(c.brut)+'</td></tr>'
+    + (remb ? '<tr style="'+ligne+'"><td style="'+cel+'">Plus : remboursements</td><td style="'+n_+'">'+A(remb)+'</td></tr>' : '')
+    + '<tr style="'+ligne+'"><td style="'+cel+'">Moins : retenues</td><td style="'+n_+'">− '+A(c.totRet)+'</td></tr>'
+    + '<tr style="background:'+fonce+';color:#fff;font-weight:800;font-size:14px"><td style="padding:7px 8px">NET À VERSER</td><td style="text-align:right;white-space:nowrap;padding:7px 8px">'+A(c.net)+'</td></tr></tbody></table>';
+  const info = [];
+  if(c.vacCcq) info.push('<b>Vacances et fériés CCQ ('+nbFr(cvNum(e.vacPct)||PAIE_CCQ_AV.vac,0)+' %)</b> : '+A(c.vacCcq)+' cette paie · cumul '+A((pr.vacCcq||0)+c.vacCcq)+'<br><span style="color:#6b7785">Remis à la CCQ, qui les paie avant les vacances d\'été et d\'hiver.</span>');
+  if(c.vacHB){ const v = c.vacHB; info.push('<b>Banque de vacances</b> (droit '+prepNb(v.droit)+' h / an) : prises cette paie '+prepNb(v.prisesPaie)+' h · <b>solde '+prepNb(v.solde)+' h ('+nbFr(v.semaines,1)+' sem.)</b>'); }
+  if(c.vacSolde!=null) info.push('<b>Vacances accumulées ('+nbFr(cvNum(e.vacPct)||0,0)+' %)</b> : acquises cette paie '+A(c.vacAcq)+(c.vacPris ? ' · prises '+A(c.vacPris) : '')+' · <b>solde à prendre '+A(c.vacSolde)+'</b>');
+  if(r.enBanque || r.banqueUtil) info.push('<b>Banque d\'heures</b> : mises en banque '+(r.enBanque ? prepNb(r.enBanque) : '0')+' h · prises '+(r.banqueUtil ? prepNb(r.banqueUtil) : '0')+' h');
+  h += '<div style="display:flex;gap:14px;align-items:flex-start"><div style="flex:1 1 60%;min-width:0">'+ret+'</div>'
+    + '<div style="flex:1 1 40%;min-width:0">'+somm
+    + (info.length ? '<div style="border:1px solid '+bd+';border-radius:4px;padding:7px 9px;margin-top:10px;font-size:11px;line-height:1.45">'+info.join('<div style="border-top:1px solid #e3e7eb;margin:5px 0"></div>')+'</div>' : '')
+    + '</div></div>';
+  // Pied
+  h += (r.note ? '<div style="margin-top:10px;font-size:11px"><b>Note :</b> '+E(r.note)+'</div>' : '')
+    + '<div style="margin-top:14px;padding-top:6px;border-top:1px solid '+bd+';display:flex;justify-content:space-between;gap:10px;font-size:9.5px;color:#6b7785">'
+    + '<span>Cumuls '+E(an)+' : paies approuvées de l\'année + cette paie.'+(ok ? '' : ' Brouillon calculé avec les taux '+(c.conf ? '' : 'provisoires ')+'des gouvernements.')+'</span><span>Document confidentiel</span></div>'
     + '</div>';
+  return h;
 }
 function talonsGroupeHtml(rangs, P){
   const A = talonArg, E = talonEsc, s = k => rangs.reduce((t,r)=>t+(r.calc[k]||0),0), tdn = 'style="text-align:right;padding:3px 6px;white-space:nowrap"', td = 'style="padding:3px 6px"';
@@ -5901,6 +5941,8 @@ function PrepPaieView({cfg, refreshKey}){
   const [talon,setTalon]=useState(null);   // v619 : clé d'un employé, ou '*' pour le groupe
   const [envois,setEnvois]=useState([]), [envoiEtat,setEnvoiEtat]=useState('');   // v632
   const [glOuvert,setGlOuvert]=useState(false);   // v668
+  const [empOuvert,setEmpOuvert]=useState(false), [,setEmpTick]=useState(0);   // v727 : en-tête employeur des talons
+  useEffect(()=>{ paieEmpLire(false).then(()=>setEmpTick(t=>t+1)); }, []);
   useEffect(()=>{ paieGLLire(false); }, []);
   useEffect(()=>{ paieProprios = new Set((L||[]).filter(e=>/^oui/i.test(e.actionnaire||'')).flatMap(e=>[e.id, cvNorm([e.prenom,e.nom].filter(Boolean).join(' '))]).filter(Boolean)); }, [L]);
   useEffect(()=>{ if(!cfg.punchproSpreadsheetId) return; let ok = true;
@@ -5961,7 +6003,11 @@ function PrepPaieView({cfg, refreshKey}){
   // v632 : envois de talons — seulement une semaine approuvée ; on garde le dernier envoi par employé
   const envoiRow = r => envois.filter(x=>x[0]===week && x[7]>=(dernier||'') && ((r.e.id && x[4]===r.e.id) || cvNorm(x[3])===r.k)).sort((a,b)=>a[7]<b[7]?-1:1).pop() || null;   // v726
   const envoiDe = r => (envoiRow(r)||[])[7] || '';
-  const sansPaie = r => !(r.calc && (r.calc.brut || r.calc.net || r.calc.heures || r.ferie || r.vac || r.maladie));   // v725 : talon à 0 (aucune heure, aucun montant)
+  const sansPaie = r => !(r.calc && (r.calc.brut || r.calc.net || r.calc.heures || r.ferie || r.vac || r.maladie));
+  { // v727 : no de paiement — suite des numéros de l'ACQ : dernier no + paies approuvées avant cette semaine + rang (alphabétique) dans la semaine ; talons à 0 sans numéro
+    const iNet = JOURNAL_COLS.findIndex(x=>x[0]==='net'), avant = jValides.filter(x=>x[0]!==week && String(x[2]||'') < per.paye && (cvNum(x[iNet])||0)!==0).length;
+    const ordre = rangs.filter(r=>!sansPaie(r)).sort((a,b)=>a.nom.localeCompare(b.nom)), dep = cvNum(PAIE_EMP.noDepart);
+    per.noDe = r => { const i = ordre.indexOf(r); return i<0 || dep==null ? '' : String(dep + avant + i + 1); }; }   // v725 : talon à 0 (aucune heure, aucun montant)
   const envoyer = async liste0 => { if(!fige){ alert('Approuve la préparation de la semaine avant d\'envoyer les talons.'); return; }
     // v725 : seuls les talons avec des heures ou un montant partent ; les talons à 0 restent dans la semaine, sans envoi
     const zeros = liste0.filter(sansPaie), liste = liste0.filter(r=>!sansPaie(r));
@@ -6027,6 +6073,7 @@ function PrepPaieView({cfg, refreshKey}){
               return <><button className="btn btn-sm" disabled={!lm.length} title={lm.length ? '' : 'Aucune paie approuvée ce mois-ci'} onClick={()=>rapportPaie(lm, 'Rapport de paie — '+ccqMoisTxt(mo), 'Paies approuvées payables en '+ccqMoisTxt(mo)+' · '+new Set(lm.map(x=>x.sem)).size+' paie(s)')}>mois</button>
                 <button className="btn btn-sm" disabled={!la.length} title={la.length ? '' : 'Aucune paie approuvée cette année'} onClick={()=>rapportPaie(la, 'Rapport de paie — année '+an, 'Paies approuvées payables en '+an+' · '+new Set(la.map(x=>x.sem)).size+' paie(s)')}>année</button></>; })()}</span>
           <button className="btn btn-sm" onClick={()=>setGlOuvert(true)} title="Numéros du plan comptable pour les écritures de paie">📒 Comptes comptables</button>
+          <button className="btn btn-sm" onClick={()=>setEmpOuvert(true)} title="Nom, adresse, téléphone, RBQ, CCQ imprimés en haut des talons">🏢 Employeur</button>
           <button className="btn btn-sm" onClick={imprimer} disabled={!rangs.length}>Imprimer / PDF</button>
           {fige ? <button className="btn btn-sm" onClick={rouvrir} disabled={etat.endsWith('…')}>Rouvrir pour corriger</button>
             : <>{Object.keys(mod).length>0 && <button className="btn btn-sm" onClick={()=>{ if(confirm('Effacer tes corrections et revenir aux heures de PunchPro ?')){ setMod(garder({})); } }}>Effacer mes corrections</button>}
@@ -6058,6 +6105,7 @@ function PrepPaieView({cfg, refreshKey}){
       <div className="muted" style={{fontSize:11.5,marginTop:8}}>Simple = heures confirmées dans PunchPro, au plus {maxH} h ; ce qui dépasse va dans la banque (« Mis en banque », non payé). « Banque utilisée » = heures que l'employé a demandé de prendre dans sa banque dans PunchPro, sans dépasser le maximum. Férié : électriciens CCQ, payé par l'indemnité de 13 % (0 h ici) ; bureau, 8 h par férié. Bureau sans PunchPro : heures par période du dossier. Brut estimé = heures × taux du dossier (½ à 1,5, double à 2) + autres revenus − retenues ; le calcul des déductions viendra avec le journal de paie.</div>
     </div>
     {glOuvert && <PaieGLModal onClose={()=>setGlOuvert(false)}/>}
+    {empOuvert && <PaieEmpModal onClose={()=>{ setEmpOuvert(false); setEmpTick(t=>t+1); }}/>}
     {talon && (()=>{ const statut = fige ? 'Approuvée' : 'Brouillon', liste = talon==='*' ? rangs : rangs.filter(r=>r.k===talon); if(!liste.length) return null;
       const idx = talon==='*' ? -1 : rangs.findIndex(r=>r.k===talon), titre = talon==='*' ? 'Talons de la semaine du '+per.du+' '+per.pp : 'Talon — '+liste[0].nom;
       const blocs = (talon==='*' ? [talonsGroupeHtml(rangs, per)] : []).concat(liste.map(r=>talonHtml(r, per, statut)));
