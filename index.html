@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v724';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v725';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -5960,10 +5960,14 @@ function PrepPaieView({cfg, refreshKey}){
   rangs.forEach(r=>{ r.brut = brutDe(r); r.paye = r.simple+r.banqueUtil+r.ferie; r.calc = paieCalcul(r, fin, priorDe(r)); });
   // v632 : envois de talons — seulement une semaine approuvée ; on garde le dernier envoi par employé
   const envoiDe = r => envois.filter(x=>x[0]===week && x[7]>=(dernier||'') && ((r.e.id && x[4]===r.e.id) || cvNorm(x[3])===r.k)).map(x=>x[7]).sort().pop() || '';
-  const envoyer = async liste => { if(!fige){ alert('Approuve la préparation de la semaine avant d\'envoyer les talons.'); return; }
+  const sansPaie = r => !(r.calc && (r.calc.brut || r.calc.net || r.calc.heures || r.ferie || r.vac || r.maladie));   // v725 : talon à 0 (aucune heure, aucun montant)
+  const envoyer = async liste0 => { if(!fige){ alert('Approuve la préparation de la semaine avant d\'envoyer les talons.'); return; }
+    // v725 : seuls les talons avec des heures ou un montant partent ; les talons à 0 restent dans la semaine, sans envoi
+    const zeros = liste0.filter(sansPaie), liste = liste0.filter(r=>!sansPaie(r));
+    if(!liste.length){ alert('Aucun talon à envoyer : '+(zeros.length>1 ? 'ces employés n\'ont' : 'cet employé n\'a')+' aucune heure cette semaine ('+zeros.map(r=>r.nom).join(', ')+').'); return; }
     const sans = liste.filter(r=>!String(r.e.courriel||'').trim()), avec = liste.filter(r=>String(r.e.courriel||'').trim());
     if(!avec.length){ alert('Aucun courriel au dossier pour : '+sans.map(r=>r.nom).join(', ')+'.'); return; }
-    if(!confirm('Envoyer '+(avec.length>1 ? 'les '+avec.length+' talons' : 'le talon')+' de la semaine du '+per.du+' ('+per.pp+') ?\n\n'+avec.map(r=>r.nom+' → '+r.e.courriel+(envoiDe(r) ? '  (déjà envoyé le '+envoiDe(r)+')' : '')).join('\n')+(sans.length ? '\n\nPas de courriel au dossier (non envoyé) : '+sans.map(r=>r.nom).join(', ') : '')+'\n\nEnvoyé depuis info@ avec le talon en PDF.')) return;
+    if(!confirm('Envoyer '+(avec.length>1 ? 'les '+avec.length+' talons' : 'le talon')+' de la semaine du '+per.du+' ('+per.pp+') ?\n\n'+avec.map(r=>r.nom+' → '+r.e.courriel+(envoiDe(r) ? '  (déjà envoyé le '+envoiDe(r)+')' : '')).join('\n')+(sans.length ? '\n\nPas de courriel au dossier (non envoyé) : '+sans.map(r=>r.nom).join(', ') : '')+(zeros.length ? '\n\nSans heures cette semaine (aucun talon envoyé) : '+zeros.map(r=>r.nom).join(', ') : '')+'\n\nEnvoyé depuis info@ avec le talon en PDF.')) return;
     let ok = 0; const err = [];
     for(const r of avec){ setEnvoiEtat('Envoi '+(ok+err.length+1)+' / '+avec.length+' : '+r.nom+'…');
       try{ await talonEnvoyer(r, {...per, week}); ok++; } catch(e){ err.push(r.nom+' ('+apiErrMsg(e)+')'); } }
@@ -6062,7 +6066,7 @@ function PrepPaieView({cfg, refreshKey}){
           {idx>=0 && <><button className="btn btn-sm" disabled={idx<=0} onClick={()=>setTalon(rangs[idx-1].k)}>← Précédent</button><button className="btn btn-sm" disabled={idx>=rangs.length-1} onClick={()=>setTalon(rangs[idx+1].k)}>Suivant →</button></>}
           {idx>=0 ? <button className="btn btn-sm" onClick={()=>setTalon('*')}>Voir le groupe</button> : null}
           <button className="btn btn-sm btn-p" onClick={()=>talonsImprimer(blocs, titre)}>Imprimer / PDF{talon==='*' ? ' (un talon par page)' : ''}</button>
-          {fige ? <button className="btn btn-sm" disabled={!!envoiEtat} onClick={()=>envoyer(liste)}>📧 {talon==='*' ? 'Envoyer tous les talons' : (envoiDe(liste[0]) ? 'Renvoyer' : 'Envoyer')+' à '+(liste[0].e.courriel||'(pas de courriel)')}</button>
+          {fige ? <button className="btn btn-sm" disabled={!!envoiEtat} onClick={()=>envoyer(liste)}>📧 {talon==='*' ? 'Envoyer les talons ('+liste.filter(r=>!sansPaie(r)).length+')' : sansPaie(liste[0]) ? 'Aucune heure — pas d\'envoi' : (envoiDe(liste[0]) ? 'Renvoyer' : 'Envoyer')+' à '+(liste[0].e.courriel||'(pas de courriel)')}</button>
             : <span className="muted" style={{fontSize:12,alignSelf:'center'}}>Approuve la semaine pour pouvoir envoyer les talons.</span>}
         </div>
         {envoiEtat && <div className="muted" style={{fontSize:12.5,marginBottom:8}}>{envoiEtat}</div>}
