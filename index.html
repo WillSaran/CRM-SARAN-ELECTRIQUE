@@ -84,9 +84,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 /* v672 : agenda Mois — une seule barre de défilement (la page); l'en-tête se cache en descendant et revient dès qu'on remonte un peu */
 .topbar{transition:transform .2s ease}
 /* v685 : la barre du haut de la page reste toujours ; seule la barre d'outils de l'agenda se cache (revient au survol de la barre du mois) */
-.ag-barre{position:sticky;top:var(--topbar-h);z-index:30;background:var(--bg);padding:6px 0;transition:transform .2s ease,top .2s ease}
-body.entete-cache .ag-barre{display:none}   /* v690 : barre d'outils de l'agenda cachée (toutes les vues) ; elle revient au survol / clic de la bande */
-.mois-barre{top:calc(var(--topbar-h) + var(--ag-barre-h, 48px));transition:top .2s ease}
+.ag-barre{position:sticky;top:var(--topbar-h);z-index:30;background:var(--bg);padding:6px 0;max-height:var(--ag-barre-h,400px);opacity:1;transition:max-height .38s cubic-bezier(.25,.8,.25,1),opacity .3s ease,padding .38s ease,transform .2s ease,top .2s ease}
+body:not(.entete-cache):not(.ag-anim) .ag-barre{max-height:none}
+body.ag-anim .ag-barre{overflow:hidden}
+body.entete-cache .ag-barre{max-height:0;opacity:0;padding-top:0;padding-bottom:0;overflow:hidden;pointer-events:none}   /* v706 : s'ouvre / se ferme en glissant (avant : display:none, sec) */   /* v690 : barre d'outils de l'agenda cachée (toutes les vues) ; elle revient au survol / clic de la bande */
+.mois-barre{top:calc(var(--topbar-h) + var(--ag-barre-h, 48px));transition:top .38s cubic-bezier(.25,.8,.25,1)}
 body.entete-cache .mois-barre{top:var(--topbar-h)}   /* v130 : pleine largeur sur l'ordi, et le contenu ne déborde plus de la page */
 @media(max-width:899px){.nav{position:fixed;top:0;bottom:0;left:0;width:min(250px,80vw);transform:translateX(-102%);transition:transform .2s ease;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:61;padding:12px 10px 40px;border-right:1px solid var(--border);box-shadow:4px 0 18px rgba(0,0,0,.35)}.nav.ouvert{transform:none}.nav-fond{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60}.nav-item{font-size:15px;padding:12px}}
 .dash-rangee{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 14px;align-items:start}.dash-mur{column-width:330px;column-gap:14px}.dash-mur>*{break-inside:avoid;-webkit-column-break-inside:avoid;display:inline-block;width:100%;vertical-align:top}
@@ -210,7 +212,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v705';   // v694 : v693 + Thor (discussion agenda dans l'en-tête) réunis
+const APP_VERSION = 'v706';   // v694 : v693 + Thor (discussion agenda dans l'en-tête) réunis
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -7227,16 +7229,24 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
   const vueBoutons = () => <div style={{display:'inline-flex',border:'1px solid var(--border2)',borderRadius:8,overflow:'hidden',background:'var(--bg3)'}}>
     {[['jour','Jour'],['semaine','Semaine'],['mois','Mois']].map(([id,l],i)=><button key={id} onClick={()=>changerVue(id)} style={{border:'none',borderLeft:i?'1px solid var(--border2)':'none',padding:'4px 11px',fontSize:12.5,fontWeight:700,cursor:'pointer',background:viewMode===id?'var(--accent)':'transparent',color:viewMode===id?'#fff':'var(--text)'}}>{l}</button>)}</div>;
   const clicBande = ev => { if(ev.target.closest && ev.target.closest('button,input,a')) return; epingleBarreRef.current = !epingleBarreRef.current;
-    if(epingleBarreRef.current) montrerBarreAg(); else { survolBarreRef.current = false; document.body.classList.add('entete-cache'); } };
+    if(epingleBarreRef.current) montrerBarreAg(); else { survolBarreRef.current = false; cacherDoux(); } };
   const [voirMini,setVoirMini]=useState(false);   // v690 : petit calendrier dans un bouton à côté des onglets
   const hautTopbar = () => { const tb = document.querySelector('.topbar'); return tb ? tb.offsetHeight : 0; };
   // v685 : barre d'outils de l'agenda (vue Mois) — visible seulement en haut de la page ou quand la souris est sur la barre du mois / la barre d'outils
   const survolBarreRef = useRef(false);
   const epingleBarreRef = useRef(false);   // v690 : clic sur la bande = la barre d'outils reste ouverte (re-clic = la cacher)
   const majHautBarre = () => requestAnimationFrame(()=>{ const b = agBarreRef.current; if(b) document.documentElement.style.setProperty('--ag-barre-h', b.offsetHeight+'px'); });
-  const montrerBarreAg = () => { survolBarreRef.current = true; document.body.classList.remove('entete-cache'); majHautBarre(); };
+  // v706 : ouverture / fermeture en douceur — on mesure la hauteur, puis on anime (classe ag-anim pendant la transition)
+  const animRef = useRef(null);
+  const finAnim = () => { clearTimeout(animRef.current); animRef.current = setTimeout(()=>document.body.classList.remove('ag-anim'), 420); };
+  const montrerBarreAg = () => { survolBarreRef.current = true; const B = document.body;
+    if(B.classList.contains('entete-cache')){ const b = agBarreRef.current; if(b) document.documentElement.style.setProperty('--ag-barre-h', (b.scrollHeight + 12)+'px'); B.classList.add('ag-anim'); B.classList.remove('entete-cache'); finAnim(); }
+    else majHautBarre(); };
+  const cacherDoux = () => { const B = document.body; if(B.classList.contains('entete-cache')) return; const b = agBarreRef.current;
+    if(b) document.documentElement.style.setProperty('--ag-barre-h', b.offsetHeight+'px'); B.classList.add('ag-anim');
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{ B.classList.add('entete-cache'); finAnim(); })); };
   const survolReel = () => !!document.querySelector('.mois-barre:hover, .ag-barre:hover');
-  const cacherBarreAg = () => { survolBarreRef.current = false; setTimeout(()=>{ if(!survolReel() && !epingleBarreRef.current && document.querySelector('.ag-barre')) document.body.classList.add('entete-cache'); }, 250); };
+  const cacherBarreAg = () => { survolBarreRef.current = false; setTimeout(()=>{ if(!survolReel() && !epingleBarreRef.current && document.querySelector('.ag-barre')) cacherDoux(); }, 250); };
   const hautPage = el => el.getBoundingClientRect().top + window.scrollY;
   function allerMois(m, doux){
     const sec = moisRef.current && moisRef.current.querySelector('[data-mois="'+cleMois(m)+'"]');
