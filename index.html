@@ -9803,6 +9803,13 @@ async function archiveExtraire(fichier, onEtat){
   if(code!==0 && !out.length) throw new Error('Archive illisible (7-Zip code '+code+')');
   return out;
 }
+// Archive → ses fichiers déposés dans le dossier Drive du client ; retourne les PDF déposés ({id, name, file}) et le nombre total
+async function archiveVersDossier(fichier, dossier, onEtat){
+  const L = await archiveExtraire(fichier, onEtat), pdfs = [];
+  for(const g of L){ onEtat && onEtat('Dépôt de « '+g.name+' »…'); const up = await driveDeposer(g, dossier); if(/\.pdf$/i.test(g.name) && up && up.id) pdfs.push({id:up.id, name:g.name, file:g}); }
+  window.dispatchEvent(new Event('crm-dossier-change'));
+  return {pdfs, n:L.length};
+}
 // Pièces jointes d'un fil Gmail utiles à une soumission (plans PDF, archives, images nommées) — pas les logos de signature
 async function gmPiecesUtiles(fil){
   const t = await gmReq('threads/'+fil+'?format=full'), out = [], vus = new Set();
@@ -9915,12 +9922,23 @@ function SoumNbPhotos({dossiers, tick, onClick}){
 // Les PDF choisis sont lus comme plans de maison (pièces, étages) ; les photos choisies vont dans le plan des travaux (PDF client).
 let MAISON_A_LIRE = null, MAISON_TRIER = null;   // v592 : plan à dérouler page par page dès qu'il est lu
 function SoumChoixPlans({dossier, d, setD, toast, onMaison}){
-  const [fichiers,setFichiers]=useState(null), [choix,setChoix]=useState([]);
+  const [fichiers,setFichiers]=useState(null), [choix,setChoix]=useState([]), [tick,setTick]=useState(0), [arch,setArch]=useState('');
+  useEffect(()=>{ const f = () => setTick(t=>t+1); window.addEventListener('crm-dossier-change', f); return ()=>window.removeEventListener('crm-dossier-change', f); },[]);   // v713 : le dossier vient de recevoir des fichiers (courriel, archive)
   useEffect(()=>{ let ok = true; driveFetch('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent("'"+dossier+"' in parents and trashed=false")+'&fields=files(id,name,mimeType,thumbnailLink)&pageSize=60&supportsAllDrives=true&includeItemsFromAllDrives=true')
-    .then(r=>{ if(ok) setFichiers((r.files||[]).filter(f=>f.mimeType!=='application/vnd.google-apps.folder')); }, ()=>{ if(ok) setFichiers([]); }); return ()=>{ ok = false; }; },[dossier]);
+    .then(r=>{ if(ok) setFichiers((r.files||[]).filter(f=>f.mimeType!=='application/vnd.google-apps.folder')); }, ()=>{ if(ok) setFichiers([]); }); return ()=>{ ok = false; }; },[dossier, tick]);
   const dansPlan = id => (d.plan||[]).some(x=>x.id===id), dejaLu = id => ((d.maison||{}).plans||[]).some(x=>x.id===id);
-  const estPdf = f => /pdf/.test(f.mimeType) || /\.pdf$/i.test(f.name);
-  const basc = f => { if(estPdf(f)){ if(!choix.includes(f.id) && !dejaLu(f.id)){ MAISON_TRIER = f.id; setChoix(c=>[...c, f.id]); onMaison([{id:f.id, name:f.name}]); } return; }   // v591 : coché = lu tout de suite, ses pages apparaissent en dessous
+  const estPdf = f => /pdf/.test(f.mimeType) || /\.pdf$/i.test(f.name), estArch = f => ARCHIVE_RE.test(f.name);
+  // v713 : une archive (.7z / .zip) dans le dossier → on l'ouvre ici, ses PDF sont déposés à côté et lus comme plans
+  const ouvrirArch = async f => { if(arch) return; setArch(f.id);
+    try{ if(!peutDeposer()) await requestToken('consent');
+      const tok = window.gapi.client.getToken() && window.gapi.client.getToken().access_token;
+      const r = await fetch('https://www.googleapis.com/drive/v3/files/'+f.id+'?alt=media&supportsAllDrives=true', {headers:{Authorization:'Bearer '+tok}}); if(!r.ok) throw new Error('Drive '+r.status);
+      const res = await archiveVersDossier(new File([await r.blob()], f.name), dossier, ()=>{});
+      if(res.pdfs.length){ MAISON_TRIER = res.pdfs[0].id; setChoix(c=>[...c, ...res.pdfs.map(x=>x.id)]); onMaison(res.pdfs.map(x=>({id:x.id, name:x.name}))); }
+      toast && toast(res.n+' fichier'+(res.n>1?'s':'')+' sorti'+(res.n>1?'s':'')+' de « '+f.name+' »'); }
+    catch(e){ toast && toast('Archive illisible : '+(e && e.message || e)); }
+    setArch(''); };
+  const basc = f => { if(estArch(f)){ ouvrirArch(f); return; } if(estPdf(f)){ if(!choix.includes(f.id) && !dejaLu(f.id)){ MAISON_TRIER = f.id; setChoix(c=>[...c, f.id]); onMaison([{id:f.id, name:f.name}]); } return; }   // v591 : coché = lu tout de suite, ses pages apparaissent en dessous
     else setD(o=>({...o, plan:dansPlan(f.id) ? (o.plan||[]).filter(x=>x.id!==f.id) : [...(o.plan||[]), {id:f.id, titre:f.name.replace(/\.[a-z0-9]{2,5}$/i,''), notes:''}]})); };
   if(fichiers==null) return <div className="muted" style={{fontSize:12.5,marginTop:6}}>Lecture du dossier…</div>;
   if(!fichiers.length) return <div className="muted" style={{fontSize:12.5,marginTop:6}}>Le dossier est vide.</div>;
@@ -9928,7 +9946,11 @@ function SoumChoixPlans({dossier, d, setD, toast, onMaison}){
   return <div style={{marginTop:8,display:'grid',gap:8}}>
     <div className="muted" style={{fontSize:12}}><b>Clique sur un plan PDF</b> : toutes ses pages s'ouvrent, tu déroules et tu dis pour chacune si c'est un étage ou « pas besoin ». Une <b>photo</b> cochée va dans le PDF du client.</div>
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-      {fichiers.map(f=>{ const pdf = estPdf(f), on = pdf ? (choix.includes(f.id) || dejaLu(f.id)) : dansPlan(f.id);
+      {fichiers.map(f=>{ if(estArch(f)) return <div key={f.id} style={{width:132,border:'2px solid var(--border2)',borderRadius:8,padding:4,background:'var(--bg2)',fontSize:11.5}}>
+            <a href="#" onClick={e=>{ e.preventDefault(); ouvrirArch(f); }} title="Ouvrir l'archive : ses plans PDF sont déposés dans le dossier et lus" style={{display:'block',height:96,borderRadius:5,overflow:'hidden',background:'#fff',textAlign:'center',cursor:'pointer'}}><span style={{fontSize:34,lineHeight:'96px'}}>📦</span></a>
+            <div style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',margin:'3px 2px'}} title={f.name}>{f.name}</div>
+            <button className="btn btn-sm btn-p" style={{width:'100%'}} disabled={!!arch} onClick={()=>ouvrirArch(f)}>{arch===f.id ? '⏳ Ouverture…' : '📦 Ouvrir'}</button></div>;
+        const pdf = estPdf(f), on = pdf ? (choix.includes(f.id) || dejaLu(f.id)) : dansPlan(f.id);
         return <div key={f.id} style={{width:132,border:'2px solid '+(on?'var(--success)':'var(--border2)'),borderRadius:8,padding:4,background:on?'rgba(63,185,80,.08)':'var(--bg2)',fontSize:11.5}}>
           <a href={'https://drive.google.com/file/d/'+f.id+'/view'} title={pdf ? 'Ouvrir le plan : dérouler les pages et dire ce que chacune est' : 'Voir en grand'} data-drive={pdf ? '1' : undefined}
             onClick={pdf ? (e=>{ e.preventDefault(); MAISON_TRIER = f.id; if(!choix.includes(f.id)) setChoix(c=>[...c, f.id]); onMaison(dejaLu(f.id) ? [] : [{id:f.id, name:f.name}]); }) : undefined}
@@ -14955,7 +14977,7 @@ function MaisonPlan({d, setD, C, toast, partie, onRempli, lireTick}){   // v495 
       for(let i=0;i<pj.length;i++){ const x = pj[i]; setEtat('Pièce jointe '+(i+1)+'/'+pj.length+' : '+x.nom+'…');
         const f = await gmTelecharger(x), L = ARCHIVE_RE.test(f.name) ? await archiveExtraire(f, setEtat) : [f];
         for(const g of L){ setEtat('Dépôt de « '+g.name+' »…'); await driveDeposer(g, dos); n++; } }
-      majM({pjCourriel:fil}); setEtat(''); if(n) toast && toast(n+' fichier'+(n>1?'s':'')+' du courriel déposé'+(n>1?'s':'')+' dans le dossier du client — clique « Lire » sur un plan'); }
+      majM({pjCourriel:fil}); setEtat(''); window.dispatchEvent(new Event('crm-dossier-change')); if(n) toast && toast(n+' fichier'+(n>1?'s':'')+' du courriel déposé'+(n>1?'s':'')+' dans le dossier du client — clique sur un plan pour le lire'); }
     catch(e){ setEtat(''); majM({pjCourriel:fil}); toast && toast('Pièces jointes du courriel : '+apiErrMsg(e)); }
     return n; };
   useEffect(()=>{ let vivant=true; if(!d.dossier){ setPdfs([]); return; }
@@ -14965,19 +14987,17 @@ function MaisonPlan({d, setD, C, toast, partie, onRempli, lireTick}){   // v495 
       if(vivant) setPdfs(f); }catch(e){ if(vivant) setPdfs([]); } })();
     return ()=>{ vivant=false; }; },[d.dossier, tickPdfs]);
   // v713 : une archive (.7z / .zip) → on l'ouvre ici, on dépose ses fichiers dans le dossier du client et on lit chaque PDF comme plan
-  const ouvrirArchive = async (f, dejaDansDrive) => { setEtat('Ouverture de « '+f.name+' »…');
-    try{ const L = await archiveExtraire(f, setEtat); if(!L.length){ setEtat(''); toast && toast('Archive vide : '+f.name); return; }
-      let dos = d.dossier; if(peutDeposer() && !dos){ dos = await driveDossier((d.nom||'Client')+(d.adresse?' — '+d.adresse.split(',')[0]:''), await driveDossier(PHOTOS_RACINE)); setD(o=>({...o, dossier:dos})); }
-      const pdfsA = L.filter(x=>/\.pdf$/i.test(x.name)), autres = L.filter(x=>!/\.pdf$/i.test(x.name));
-      if(peutDeposer() && dos){ for(const g of autres){ setEtat('Dépôt de « '+g.name+' »…'); try{ await driveDeposer(g, dos); }catch(e){} }
-        if(!dejaDansDrive){ setEtat('Dépôt de « '+f.name+' »…'); try{ await driveDeposer(f, dos); }catch(e){} } }
-      for(const g of pdfsA) await lire(g);   // lire() dépose le PDF dans le dossier et le relie au plan de maison
-      setEtat(''); setTickPdfs(t=>t+1); toast && toast(pdfsA.length+' plan'+(pdfsA.length>1?'s':'')+' lu'+(pdfsA.length>1?'s':'')+' dans « '+f.name+' »'); }
+  const ouvrirArchive = async f => { setEtat('Ouverture de « '+f.name+' »…');
+    try{ if(!peutDeposer()) await requestToken('consent');
+      let dos = d.dossier; if(!dos){ dos = await driveDossier((d.nom||'Client')+(d.adresse?' — '+d.adresse.split(',')[0]:''), await driveDossier(PHOTOS_RACINE)); setD(o=>({...o, dossier:dos})); }
+      const r = await archiveVersDossier(f, dos, setEtat); if(!r.n){ setEtat(''); toast && toast('Archive vide : '+f.name); return; }
+      for(const x of r.pdfs){ majM(o=>({planId:x.id, planNom:x.name, plans:[...(o.plans||[]).filter(y=>y.id!==x.id), {id:x.id, name:x.name}]})); await lire(x.file, true, x.id); }
+      setEtat(''); setTickPdfs(t=>t+1); toast && toast(r.pdfs.length+' plan'+(r.pdfs.length>1?'s':'')+' lu'+(r.pdfs.length>1?'s':'')+' dans « '+f.name+' »'); }
     catch(e){ setEtat(''); toast && toast('Archive illisible : '+(e && e.message || e)); } };
   const ouvrirArchiveDrive = async x => { setEtat('Téléchargement de « '+x.name+' »…');
     try{ const tok = window.gapi.client.getToken() && window.gapi.client.getToken().access_token;
       const r = await fetch('https://www.googleapis.com/drive/v3/files/'+x.id+'?alt=media&supportsAllDrives=true', {headers:{Authorization:'Bearer '+tok}}); if(!r.ok) throw new Error('Drive '+r.status);
-      await ouvrirArchive(new File([await r.blob()], x.name, {type:'application/octet-stream'}), true); }
+      await ouvrirArchive(new File([await r.blob()], x.name, {type:'application/octet-stream'})); }
     catch(e){ setEtat(''); toast && toast('Archive illisible : '+(e && e.message || e)); } };
   const lireDrive = async x => { setEtat('Ouverture de « '+x.name+' »…');
     try{ const tok = window.gapi.client.getToken() && window.gapi.client.getToken().access_token;
