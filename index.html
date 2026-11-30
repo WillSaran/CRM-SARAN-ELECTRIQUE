@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v725';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v726';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -5613,18 +5613,18 @@ const JOURNAL_ILE = JOURNAL_COLS.findIndex(x=>x[0]==='le');
 const JOURNAL_PLAGE = 'A1:'+(n=>{ let t = ''; while(n>0){ const r = (n-1)%26; t = String.fromCharCode(65+r)+t; n = Math.floor((n-1)/26); } return t; })(JOURNAL_COLS.length);
 // v632 : envoi des talons par courriel (depuis info@, PDF joint) + historique des envois (onglet privé)
 const ENVOIS_ONGLET = 'Envois talons';
-const ENVOIS_ENTETE = ['Semaine','PP','Payable le','Employé','Id dossier','Courriel','Net à verser','Envoyé le'];
+const ENVOIS_ENTETE = ['Semaine','PP','Payable le','Employé','Id dossier','Courriel','Net à verser','Envoyé le','Courriel (id)'];   // v726 : id du courriel envoyé (lien Gmail)
 const talonDocHtml = b => '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:24px 18px;background:#fff}</style></head><body>'+b+'</body></html>';
 async function talonEnvoyer(r, per){
   const to = String(r.e.courriel||'').trim(), prenom = r.e.prenom || r.nom.split(' ')[0];
   const base64 = await docPdfBase64(talonDocHtml(talonHtml(r, per, 'Approuvée')));
   const nomF = ('Talon '+per.pp+' '+per.paye+' '+r.nom).replace(/[\\/:*?"<>|]/g,'')+'.pdf';
-  await gmailEnvoyer({to, sujet:'Talon de paie — semaine du '+per.du+' ('+per.pp+')',
+  const envoi = await gmailEnvoyer({to, sujet:'Talon de paie — semaine du '+per.du+' ('+per.pp+')',
     texte:'Bonjour '+prenom+',\n\nVoici ton talon de paie pour la semaine du '+per.du+' ('+per.pp+'), payable le '+per.payeTxt+'.\nNet à verser : '+talonArg(r.calc.net)+'.\n\nSi tu as une question, réponds à ce courriel.\n\nSaran Électrique inc.',
     pj:{nom:nomF, type:'application/pdf', base64}});
   await ensureSheetsExist(DOSSIERS_EMP_ID, [{name:ENVOIS_ONGLET, headers:ENVOIS_ENTETE}]);
   const le = prepMaintenant();
-  await sheetsAppendRow(DOSSIERS_EMP_ID, qSheet(ENVOIS_ONGLET), [per.week, per.pp, per.paye, r.nom, r.e.id||'', to, r.calc.net.toFixed(2), le]);
+  await sheetsAppendRow(DOSSIERS_EMP_ID, qSheet(ENVOIS_ONGLET), [per.week, per.pp, per.paye, r.nom, r.e.id||'', to, r.calc.net.toFixed(2), le, (envoi && envoi.result && envoi.result.id) || '']);
   return le;
 }
 const PREP_CHAMPS = ['simple','demi','double','ferie','banqueUtil','vac','maladie'];
@@ -5911,7 +5911,7 @@ function PrepPaieView({cfg, refreshKey}){
     try{ const r = await lireCache(DOSSIERS_EMP_ID, 'A1:'+DE_FIN, force);
       setL((r.result.values||[]).map(x=>{ const e = {}; DE_COLS.forEach((k,j)=>e[k]=String(x[j]==null?'':x[j])); return e; }).slice(1).filter(e=>e.id||e.nom)); }
     catch(e){ setErr(apiErrMsg(e)); setL([]); }
-    try{ const v = await lireCache(DOSSIERS_EMP_ID, qSheet(ENVOIS_ONGLET)+'!A1:H', force); setEnvois((v.result.values||[]).slice(1).filter(x=>x[0])); } catch(e){ setEnvois([]); }
+    try{ const v = await lireCache(DOSSIERS_EMP_ID, qSheet(ENVOIS_ONGLET)+'!A1:I', force); setEnvois((v.result.values||[]).slice(1).filter(x=>x[0])); } catch(e){ setEnvois([]); }
     try{ const j = await lireCache(DOSSIERS_EMP_ID, qSheet(JOURNAL_ONGLET)+'!'+JOURNAL_PLAGE, force); setJournal((j.result.values||[]).slice(1).filter(x=>x[0])); } catch(e){ setJournal([]); }
     try{ const h = await lireCache(DOSSIERS_EMP_ID, qSheet(PREP_ONGLET)+'!A1:X', force); setHist((h.result.values||[]).slice(1).filter(x=>x[0])); }
     catch(e){ setHist([]); } },[]);
@@ -5959,7 +5959,8 @@ function PrepPaieView({cfg, refreshKey}){
     o._vacHist = jValides.filter(x=>x[0]!==week && ((r.e.id && x[4]===r.e.id) || cvNorm(x[3])===r.k)).map(x=>[String(x[iF]||''), cvNum(x[iV])||0]); return o; };
   rangs.forEach(r=>{ r.brut = brutDe(r); r.paye = r.simple+r.banqueUtil+r.ferie; r.calc = paieCalcul(r, fin, priorDe(r)); });
   // v632 : envois de talons — seulement une semaine approuvée ; on garde le dernier envoi par employé
-  const envoiDe = r => envois.filter(x=>x[0]===week && x[7]>=(dernier||'') && ((r.e.id && x[4]===r.e.id) || cvNorm(x[3])===r.k)).map(x=>x[7]).sort().pop() || '';
+  const envoiRow = r => envois.filter(x=>x[0]===week && x[7]>=(dernier||'') && ((r.e.id && x[4]===r.e.id) || cvNorm(x[3])===r.k)).sort((a,b)=>a[7]<b[7]?-1:1).pop() || null;   // v726
+  const envoiDe = r => (envoiRow(r)||[])[7] || '';
   const sansPaie = r => !(r.calc && (r.calc.brut || r.calc.net || r.calc.heures || r.ferie || r.vac || r.maladie));   // v725 : talon à 0 (aucune heure, aucun montant)
   const envoyer = async liste0 => { if(!fige){ alert('Approuve la préparation de la semaine avant d\'envoyer les talons.'); return; }
     // v725 : seuls les talons avec des heures ou un montant partent ; les talons à 0 restent dans la semaine, sans envoi
@@ -6070,7 +6071,21 @@ function PrepPaieView({cfg, refreshKey}){
             : <span className="muted" style={{fontSize:12,alignSelf:'center'}}>Approuve la semaine pour pouvoir envoyer les talons.</span>}
         </div>
         {envoiEtat && <div className="muted" style={{fontSize:12.5,marginBottom:8}}>{envoiEtat}</div>}
-        {fige && <div style={{fontSize:12,marginBottom:8}}>{liste.map(r=>{ const d = envoiDe(r); return <div key={r.k}>{talon==='*' ? r.nom+' : ' : ''}{d ? <span style={{color:'var(--success)'}}>✉ envoyé le {d} à {r.e.courriel}</span> : (r.e.courriel ? <span className="muted">pas encore envoyé ({r.e.courriel})</span> : <span style={{color:'var(--warning)'}}>pas de courriel au dossier</span>)}</div>; })}</div>}
+        {fige && (()=>{ /* v726 : état d'envoi de chaque talon, avec le courriel envoyé et un envoi à la pièce */
+          const etat = r => sansPaie(r) ? 'zero' : envoiDe(r) ? 'envoye' : r.e.courriel ? 'attente' : 'sans';
+          const nb = k => liste.filter(r=>etat(r)===k).length, tdS = {padding:'4px 6px',fontSize:12.5,borderTop:'1px solid var(--border)'};
+          const gmailLien = id => 'https://mail.google.com/mail/?authuser=info%40saranelectrique.com#sent/'+id;
+          return <div style={{marginBottom:10}}>
+            {talon==='*' && <div style={{fontSize:12.5,marginBottom:4}}><b>{nb('envoye')}</b> envoyé{nb('envoye')>1?'s':''} · <b>{nb('attente')}</b> à envoyer · <b>{nb('zero')}</b> sans heures{nb('sans') ? <> · <b style={{color:'var(--warning)'}}>{nb('sans')}</b> sans courriel</> : null}</div>}
+            <table style={{width:'100%',borderCollapse:'collapse'}}><tbody>{liste.map(r=>{ const x = envoiRow(r), e = etat(r);
+              return <tr key={r.k}>
+                {talon==='*' && <td style={{...tdS,cursor:'pointer'}} onClick={()=>setTalon(r.k)} title="Voir son talon"><b>{r.nom}</b></td>}
+                <td style={{...tdS,textAlign:'right',whiteSpace:'nowrap'}}>{talonArg(r.calc.net)}</td>
+                <td style={tdS}>{e==='envoye' ? <span style={{color:'var(--success)'}}>✅ Envoyé le {x[7]} → {x[5]}</span> : e==='zero' ? <span className="muted">— Aucune heure (pas de talon envoyé)</span> : e==='sans' ? <span style={{color:'var(--warning)'}}>Pas de courriel au dossier</span> : <span className="muted">⏳ Pas encore envoyé ({r.e.courriel})</span>}</td>
+                <td style={{...tdS,whiteSpace:'nowrap',textAlign:'right'}}>
+                  {e==='envoye' && (x[8] ? <a className="btn btn-sm" href={gmailLien(x[8])} target="_blank" rel="noopener">Voir le courriel</a> : <a className="btn btn-sm" href={'https://mail.google.com/mail/?authuser=info%40saranelectrique.com#search/'+encodeURIComponent('in:sent to:'+x[5]+' subject:"'+per.pp+'"')} target="_blank" rel="noopener" title="Recherche dans les courriels envoyés">Voir le courriel</a>)}
+                  {(e==='envoye' || e==='attente') && <button className="btn btn-sm" style={{marginLeft:4}} disabled={!!envoiEtat} onClick={()=>envoyer([r])}>{e==='envoye' ? 'Renvoyer' : 'Envoyer'}</button>}
+                </td></tr>; })}</tbody></table></div>; })()}
         {av.length>0 && <div style={{fontSize:12.5,color:'var(--warning)',marginBottom:10}}>{av.map((a,i)=><div key={i}>⚠ {a}</div>)}</div>}
         <div style={{background:'#fff',color:'#111',padding:12,borderRadius:8,overflowX:'auto'}}>{blocs.map((b,i)=><div key={i} style={{marginBottom:i<blocs.length-1?24:0,paddingBottom:i<blocs.length-1?18:0,borderBottom:i<blocs.length-1?'1px dashed #bbb':'none'}} dangerouslySetInnerHTML={{__html:b}}/>)}</div>
       </Modal>; })()}
