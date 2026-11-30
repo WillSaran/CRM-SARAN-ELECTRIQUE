@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v718';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v719';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -20493,25 +20493,25 @@ const planGroupe = no => { const n = +no;
 // Une ligne de feuille par ligne d'écriture. On ne modifie jamais une écriture : on l'annule par une écriture inverse.
 // Écritures automatiques : paie approuvée (écriture de paie), paie rouverte (inverse), remise DAS / CCQ marquée payée.
 const JG_ONGLET = 'Journal général';
-const JG_ENTETE = ['Écriture','Date','Ligne','Compte','Description','Débit','Crédit','Source','Référence','Pièce (id)','Créé le','Annule'];
+const JG_ENTETE = ['Écriture','Date','Ligne','Compte','Description','Débit','Crédit','Source','Référence','Pièce (id)','Créé le','Annule','Corrige'];   // v719 : Corrige
 const JG_DEBUT = '2026-07-01';
 const jgR2 = x => Math.round((+x||0)*100)/100;
 const jgNum = s => { const v = cvNum(s); return v==null ? 0 : v; };
 async function jgLire(force){
   let rows = [];
-  try{ const r = await lireCache(PLAN_COMPTABLE_ID, qSheet(JG_ONGLET)+'!A1:L', force); rows = (r.result.values||[]).slice(1); }
+  try{ const r = await lireCache(PLAN_COMPTABLE_ID, qSheet(JG_ONGLET)+'!A1:M', force); rows = (r.result.values||[]).slice(1); }
   catch(e){ if(/unable to parse range|introuvable|not found/i.test(apiErrMsg(e))) return []; throw e; }
   const E = {};
   rows.forEach(x=>{ const no = String(x[0]||'').trim(); if(!no) return;
-    const e = E[no] = E[no] || {no, date:String(x[1]||'').slice(0,10), desc:'', source:String(x[7]||''), ref:String(x[8]||''), piece:String(x[9]||''), le:String(x[10]||''), annule:String(x[11]||''), lignes:[]};
+    const e = E[no] = E[no] || {no, date:String(x[1]||'').slice(0,10), desc:'', source:String(x[7]||''), ref:String(x[8]||''), piece:String(x[9]||''), le:String(x[10]||''), annule:String(x[11]||''), corrige:String(x[12]||''), lignes:[]};
     e.lignes.push({ligne:+x[2]||e.lignes.length+1, compte:String(x[3]||'').trim(), desc:String(x[4]||''), d:jgR2(jgNum(x[5])), c:jgR2(jgNum(x[6]))});
     if(!e.desc) e.desc = String(x[4]||''); });
   const L = Object.values(E).sort((a,b)=>a.date===b.date ? (a.no<b.no?-1:1) : (a.date<b.date?-1:1));
-  const parAnnule = {}; L.forEach(e=>{ if(e.annule) parAnnule[e.annule] = e.no; });
-  L.forEach(e=>{ e.annuleePar = parAnnule[e.no] || ''; e.td = jgR2(e.lignes.reduce((t,l)=>t+l.d,0)); e.tc = jgR2(e.lignes.reduce((t,l)=>t+l.c,0)); });
+  const parAnnule = {}, parCorrige = {}; L.forEach(e=>{ if(e.annule) parAnnule[e.annule] = e.no; if(e.corrige) parCorrige[e.corrige] = e.no; });
+  L.forEach(e=>{ e.annuleePar = parAnnule[e.no] || ''; e.corrigeePar = parCorrige[e.no] || ''; e.statut = e.annule ? 'Annulation' : e.corrigeePar ? 'Corrigée' : e.annuleePar ? 'Annulée' : 'Active'; e.td = jgR2(e.lignes.reduce((t,l)=>t+l.d,0)); e.tc = jgR2(e.lignes.reduce((t,l)=>t+l.c,0)); });
   return L; }
 // Ajoute une écriture. ref : si une écriture active a déjà cette référence, rien n'est ajouté (pas de doublon).
-async function jgAjouter({date, desc, lignes, source, ref, piece, annule}){
+async function jgAjouter({date, desc, lignes, source, ref, piece, annule, corrige, force}){
   const ls = (lignes||[]).map(l=>({compte:String(l.compte||'').trim(), desc:String(l.desc||desc||'').trim(), d:jgR2(l.d), c:jgR2(l.c)})).filter(l=>l.compte && (l.d || l.c));
   if(ls.length<2) throw new Error('Il faut au moins deux lignes avec un compte et un montant.');
   if(ls.some(l=>l.d && l.c)) throw new Error('Une ligne a un débit et un crédit : mets-les sur deux lignes.');
@@ -20521,11 +20521,11 @@ async function jgAjouter({date, desc, lignes, source, ref, piece, annule}){
   if(typeof suivreEcritures==='function') suivreEcritures();
   await ensureSheetsExist(PLAN_COMPTABLE_ID, [{name:JG_ONGLET, headers:JG_ENTETE}]);
   const tous = await jgLire(true);
-  if(ref){ const deja = tous.find(e=>e.ref===ref && !e.annuleePar && !e.annule); if(deja) return deja.no; }
+  if(ref && !force){ const deja = tous.find(e=>e.ref===ref && !e.annuleePar && !e.annule); if(deja) return deja.no; }
   const max = tous.reduce((m,e)=>Math.max(m, +(String(e.no).match(/(\d+)$/)||[0,0])[1]||0), 0), no = 'JG-'+String(max+1).padStart(5,'0');
   const le = new Date().toLocaleString('fr-CA');
   await window.gapi.client.sheets.spreadsheets.values.append({spreadsheetId:PLAN_COMPTABLE_ID, range:qSheet(JG_ONGLET)+'!A:A', valueInputOption:'RAW', insertDataOption:'INSERT_ROWS',
-    resource:{values:ls.map((l,i)=>[no, date, String(i+1), l.compte, l.desc, l.d ? l.d.toFixed(2) : '', l.c ? l.c.toFixed(2) : '', source||'Manuel', ref||'', piece||'', le, annule||''])}});
+    resource:{values:ls.map((l,i)=>[no, date, String(i+1), l.compte, l.desc, l.d ? l.d.toFixed(2) : '', l.c ? l.c.toFixed(2) : '', source||'Manuel', ref||'', piece||'', le, annule||'', corrige||''])}});
   return no; }
 async function jgAnnuler(e, date, motif){
   return jgAjouter({date:date || localDateStr(new Date()), desc:'Annulation de '+e.no+(motif ? ' — '+motif : ''), source:e.source, ref:e.ref ? 'ANNUL '+e.ref : '', annule:e.no,
@@ -20567,11 +20567,14 @@ function JgFormulaire({plan, modele, onFermer, onFait}){
       const r = await driveDeposer(fichier, await driveDossier('Saran CRM — Journal général')); setF(x=>({...x, piece:r.id})); setEtat(''); }
     catch(e){ setEtat(''); alert('Impossible de déposer la pièce : '+apiErrMsg(e)); } };
   const enregistrer = async () => { setEtat('Enregistrement…');
-    try{ const no = await jgAjouter({date:f.date, desc:f.desc, piece:f.piece, source:f.ouverture ? 'Ouverture' : 'Manuel', ref:f.ouverture ? 'OUVERTURE '+f.date : '',
+    try{ const o = f.corrige;   // v719 : correction = nouvelle écriture (liée) puis annulation de l'ancienne par une écriture inverse
+      const no = await jgAjouter({date:f.date, desc:f.desc, piece:f.piece, source:o ? o.source : f.ouverture ? 'Ouverture' : 'Manuel', ref:o ? o.ref : f.ouverture ? 'OUVERTURE '+f.date : '', corrige:o ? o.no : '', force:!!o,
         lignes:actives.map(l=>({compte:l.compte.trim(), desc:l.desc || f.desc, d:jgNum(l.d), c:jgNum(l.c)}))});
-      setEtat(''); onFait(no); }
+      if(o){ try{ await jgAnnuler(o, o.date, 'corrigée par '+no); }catch(e2){ alert('La correction '+no+' est inscrite, mais l\'ancienne écriture '+o.no+' n\'a pas pu être annulée : '+apiErrMsg(e2)+'\nAnnule-la à la main.'); } }
+      setEtat(''); onFait(no, o); }
     catch(e){ setEtat(''); alert(apiErrMsg(e)); } };
-  return <Modal title={f.ouverture ? 'Écriture d\'ouverture' : 'Nouvelle transaction'} onClose={onFermer} tresLarge>
+  return <Modal title={f.corrige ? 'Corriger l\'écriture '+f.corrige.no : f.ouverture ? 'Écriture d\'ouverture' : 'Nouvelle transaction'} onClose={onFermer} tresLarge>
+    {f.corrige && <div className="muted" style={{fontSize:12.5,marginBottom:8}}>Change ce qui est faux, puis « Enregistrer ». L'écriture {f.corrige.no} sera annulée par une écriture inverse et remplacée par la bonne ; les deux restent liées pour la trace.</div>}
     <datalist id="jg-comptes">{comptes.map(c=><option key={c.no} value={c.no}>{c.no} — {c.nom}</option>)}</datalist>
     {f.ouverture && <div className="muted" style={{fontSize:12.5,marginBottom:8}}>Inscris le solde de chaque compte au {f.date} (bilan de ta comptable au 30 juin) : actifs au débit ; passifs et capital au crédit. Les lignes laissées vides sont ignorées. La différence va normalement dans 3200 Bénéfices non répartis.</div>}
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'flex-end',marginBottom:8}}>
@@ -20603,6 +20606,7 @@ function JgFormulaire({plan, modele, onFermer, onFait}){
 function JournalGeneralView(){
   const [E,setE]=useState(null), [plan,setPlan]=useState({}), [err,setErr]=useState('');
   const [vue,setVue]=useState('journal'), [mois,setMois]=useState(''), [q,setQ]=useState(''), [form,setForm]=useState(null), [msg,setMsg]=useState('');
+  const [src,setSrc]=useState(''), [fCompte,setFCompte]=useState(''), [stat,setStat]=useState('Active'), [ouv,setOuv]=useState('');
   const [compte,setCompte]=useState(''), [auDate,setAuDate]=useState(localDateStr(new Date()));
   const lire = useCallback(async force=>{ setErr('');
     try{ const [ecr, p] = await Promise.all([jgLire(force), lireCache(PLAN_COMPTABLE_ID, 'A1:D', force)]);
@@ -20613,14 +20617,15 @@ function JournalGeneralView(){
   if(!E) return <div className="card" style={{display:'flex',gap:10,alignItems:'center'}}><div className="spin"></div><span className="muted">Lecture du journal général…</span></div>;
   const nomC = no => (plan[no]||{}).nom || '';
   const moisL = []; for(let d = new Date(2026,6,1); localDateStr(d) <= localDateStr(new Date()); d.setMonth(d.getMonth()+1)) moisL.push(localDateStr(d).slice(0,7));
-  const fait = no => { setForm(null); setMsg(no ? 'Écriture '+no+' enregistrée.' : ''); lire(true); };
+  const fait = (no, o) => { setForm(null); setMsg(no ? (o ? 'Écriture '+o.no+' corrigée : remplacée par '+no+'.' : 'Écriture '+no+' enregistrée.') : ''); setOuv(no||''); lire(true); };
+  const corriger = e => setForm({corrige:e, date:e.date, desc:e.desc, piece:e.piece, lignes:e.lignes.map(l=>({compte:l.compte, desc:l.desc===e.desc ? '' : l.desc, d:l.d ? l.d.toFixed(2) : '', c:l.c ? l.c.toFixed(2) : ''}))});
   const ouverture = () => setForm({ouverture:true, date:JG_DEBUT, desc:'Écriture d\'ouverture au 1er juillet 2026', piece:'',
     lignes:Object.values(plan).filter(c=>/actif|passif|capital/i.test(c.cat)).sort((a,b)=>a.no.localeCompare(b.no)).map(c=>({compte:c.no, desc:'Solde d\'ouverture — '+c.nom, d:'', c:''}))});
   const dupliquer = e => setForm({date:localDateStr(new Date()), desc:e.desc, piece:'', lignes:e.lignes.map(l=>({compte:l.compte, desc:l.desc, d:l.d ? l.d.toFixed(2) : '', c:l.c ? l.c.toFixed(2) : ''}))});
   const annuler = async e => { const motif = prompt('Annuler l\'écriture '+e.no+' par une écriture inverse (rien n\'est effacé).\nMotif :', ''); if(motif===null) return;
     try{ const no = await jgAnnuler(e, null, motif); setMsg('Écriture '+e.no+' annulée par '+no+'.'); lire(true); }catch(x){ alert(apiErrMsg(x)); } };
   const nq = cvNorm(q);
-  const filtre = E.filter(e=>(!mois || e.date.slice(0,7)===mois) && (!nq || cvNorm(e.no+' '+e.desc+' '+e.ref+' '+e.source+' '+e.lignes.map(l=>l.compte+' '+nomC(l.compte)+' '+l.desc).join(' ')).includes(nq)));
+  const filtre = E.filter(e=>(!mois || e.date.slice(0,7)===mois) && (!src || e.source===src) && (!fCompte || e.lignes.some(l=>l.compte===fCompte)) && (!stat || (stat==='Annulée' ? /annul/i.test(e.statut) : e.statut===stat)) && (!nq || cvNorm(e.no+' '+e.desc+' '+e.ref+' '+e.source+' '+e.lignes.map(l=>l.compte+' '+nomC(l.compte)+' '+l.desc).join(' ')).includes(nq)));
   const th = {textAlign:'left',padding:'4px 6px',fontSize:12,borderBottom:'1px solid var(--border)'}, td = {padding:'3px 6px',fontSize:12.5}, tdn = {...td, textAlign:'right', whiteSpace:'nowrap'};
   // Soldes par compte jusqu'à une date
   const soldes = jusque => { const S = {}; E.forEach(e=>{ if(e.date > jusque) return; e.lignes.forEach(l=>{ const s = S[l.compte] = S[l.compte] || {d:0, c:0}; s.d += l.d; s.c += l.c; }); }); return S; };
@@ -20639,20 +20644,38 @@ function JournalGeneralView(){
       <button className="btn btn-sm" onClick={()=>lire(true)}>↻ Relire</button>
     </div>
     {vue==='journal' && <>
-      <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>
+      <datalist id="jg-comptes3">{Object.values(plan).sort((a,b)=>a.no.localeCompare(b.no)).map(c=><option key={c.no} value={c.no}>{c.no} — {c.nom}</option>)}</datalist>
+      <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8,alignItems:'center'}}>
         <select value={mois} onChange={e=>setMois(e.target.value)}><option value="">Tous les mois</option>{moisL.slice().reverse().map(m=><option key={m} value={m}>{m}</option>)}</select>
-        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Chercher (compte, description, no)…" style={{flex:'1 1 220px',padding:'5px 9px'}}/>
+        <select value={src} onChange={e=>setSrc(e.target.value)}><option value="">Toutes les sources</option>{[...new Set(E.map(e=>e.source))].sort().map(x=><option key={x} value={x}>{x}</option>)}</select>
+        <select value={stat} onChange={e=>setStat(e.target.value)}><option value="">Tous les statuts</option><option value="Active">Actives</option><option value="Corrigée">Corrigées</option><option value="Annulée">Annulées et annulations</option></select>
+        <input list="jg-comptes3" value={fCompte} onChange={e=>setFCompte(e.target.value.split(' ')[0])} placeholder="Compte" style={{width:90}}/>
+        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Chercher (description, no, compte)…" style={{flex:'1 1 200px',padding:'5px 9px'}}/>
+        <span className="muted" style={{fontSize:12}}>{filtre.length} transaction{filtre.length>1?'s':''}</span>
       </div>
-      {!filtre.length && <div className="card muted">Aucune écriture{mois ? ' en '+mois : ''}. Commence par l'écriture d'ouverture au 1er juillet 2026, puis « ＋ Nouvelle transaction ».</div>}
-      {filtre.slice().reverse().map(e=><div key={e.no} className="card" style={{marginBottom:8,padding:'8px 10px',opacity:e.annuleePar ? 0.55 : 1}}>
-        <div style={{display:'flex',gap:8,alignItems:'baseline',flexWrap:'wrap'}}><b>{e.no}</b><span>{e.date}</span><span style={{flex:'1 1 200px'}}>{e.desc}</span>
-          <span className="muted" style={{fontSize:11.5}}>{e.source}{e.annule ? ' · annule '+e.annule : ''}{e.annuleePar ? ' · annulée par '+e.annuleePar : ''}</span>
-          {e.piece && <a className="btn btn-sm" href={'https://drive.google.com/file/d/'+e.piece+'/view'} target="_blank" rel="noopener">📎 Pièce</a>}
-          <button className="btn btn-sm" onClick={()=>dupliquer(e)} title="Nouvelle transaction avec les mêmes comptes">Dupliquer</button>
-          {!e.annuleePar && !e.annule && <button className="btn btn-sm" onClick={()=>annuler(e)}>Annuler</button>}</div>
-        <table style={{width:'100%',borderCollapse:'collapse',marginTop:4}}><tbody>{e.lignes.map((l,i)=><tr key={i} style={{borderTop:'1px solid var(--border)'}}>
-          <td style={{...td,width:60,paddingLeft:l.c ? 26 : 6}}>{l.compte}</td><td style={td}>{nomC(l.compte)}</td><td style={{...td,color:'var(--muted)'}}>{l.desc!==e.desc ? l.desc : ''}</td>
-          <td style={{...tdn,width:110}}>{l.d ? cvMoney(l.d) : ''}</td><td style={{...tdn,width:110}}>{l.c ? cvMoney(l.c) : ''}</td></tr>)}</tbody></table></div>)}
+      {!filtre.length ? <div className="card muted">Aucune transaction{mois ? ' en '+mois : ''}{stat ? ' ('+stat.toLowerCase()+')' : ''}. {!E.length && 'Commence par l\'écriture d\'ouverture au 1er juillet 2026, puis « ＋ Nouvelle transaction ».'}</div> :
+      <div className="card" style={{padding:0,overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}>
+        <thead><tr><th style={th}>No</th><th style={th}>Date</th><th style={th}>Description</th><th style={th}>Comptes</th><th style={{...th,textAlign:'right'}}>Montant</th><th style={th}>Source</th><th style={th}>Statut</th><th style={th}></th></tr></thead>
+        <tbody>{filtre.slice().reverse().map(e=>{ const ouvert = ouv===e.no, actif = e.statut==='Active';
+          const comptes = [...new Set(e.lignes.filter(l=>l.d).map(l=>l.compte))].join(', ')+' / '+[...new Set(e.lignes.filter(l=>l.c).map(l=>l.compte))].join(', ');
+          return <React.Fragment key={e.no}>
+          <tr style={{borderTop:'1px solid var(--border)',cursor:'pointer',opacity:actif ? 1 : 0.6,background:ouvert ? 'var(--bg2, rgba(0,0,0,.03))' : undefined}} onClick={()=>setOuv(ouvert ? '' : e.no)}>
+            <td style={{...td,whiteSpace:'nowrap'}}>{ouvert ? '▾' : '▸'} {e.no}</td><td style={{...td,whiteSpace:'nowrap'}}>{e.date}</td><td style={td}>{e.desc}</td>
+            <td style={{...td,fontSize:12,whiteSpace:'nowrap'}} title={e.lignes.map(l=>l.compte+' '+nomC(l.compte)).join('\n')}>{comptes.length>40 ? e.lignes.length+' comptes' : comptes}</td>
+            <td style={tdn}>{cvMoney(e.td)}</td><td style={{...td,fontSize:12}}>{e.source}</td>
+            <td style={{...td,fontSize:12,whiteSpace:'nowrap',color:actif ? undefined : 'var(--muted)'}}>{e.statut}{e.corrigeePar ? ' → '+e.corrigeePar : e.annuleePar && !e.corrigeePar ? ' ('+e.annuleePar+')' : e.annule ? ' de '+e.annule : e.corrige ? ' (corrige '+e.corrige+')' : ''}</td>
+            <td style={{...td,whiteSpace:'nowrap'}} onClick={ev=>ev.stopPropagation()}>{actif && <button className="btn btn-sm" onClick={()=>corriger(e)}>✏️ Corriger</button>}</td></tr>
+          {ouvert && <tr><td colSpan={8} style={{padding:'4px 10px 10px 28px',background:'var(--bg2, rgba(0,0,0,.03))'}}>
+            <table style={{width:'100%',borderCollapse:'collapse'}}><tbody>{e.lignes.map((l,i)=><tr key={i} style={{borderTop:'1px solid var(--border)'}}>
+              <td style={{...td,width:60,paddingLeft:l.c ? 26 : 6}}>{l.compte}</td><td style={td}>{nomC(l.compte) || <span style={{color:'var(--danger)'}}>compte inconnu</span>}</td><td style={{...td,color:'var(--muted)'}}>{l.desc!==e.desc ? l.desc : ''}</td>
+              <td style={{...tdn,width:110}}>{l.d ? cvMoney(l.d) : ''}</td><td style={{...tdn,width:110}}>{l.c ? cvMoney(l.c) : ''}</td></tr>)}</tbody></table>
+            <div style={{display:'flex',gap:6,marginTop:6,alignItems:'center',flexWrap:'wrap'}}>
+              <span className="muted" style={{fontSize:11.5,flex:1}}>Inscrite le {e.le}{e.ref ? ' · réf. '+e.ref : ''}</span>
+              {e.piece && <a className="btn btn-sm" href={'https://drive.google.com/file/d/'+e.piece+'/view'} target="_blank" rel="noopener">📎 Pièce</a>}
+              {actif && <button className="btn btn-sm btn-p" onClick={()=>corriger(e)}>✏️ Corriger</button>}
+              <button className="btn btn-sm" onClick={()=>dupliquer(e)} title="Nouvelle transaction avec les mêmes comptes">Dupliquer</button>
+              {actif && <button className="btn btn-sm" onClick={()=>annuler(e)}>Annuler</button>}</div></td></tr>}
+          </React.Fragment>; })}</tbody></table></div>}
     </>}
     {vue==='compte' && (()=>{ const lignes = []; let solde = 0; const deb = jgNatureDebit(compte, plan);
       E.forEach(e=>e.lignes.forEach(l=>{ if(l.compte!==compte) return; solde = jgR2(solde + (deb ? l.d - l.c : l.c - l.d)); lignes.push({e, l, solde}); }));
