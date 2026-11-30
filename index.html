@@ -79,6 +79,18 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 /* v481 : sur l'ordi, le menu de côté suit quand on descend dans la page */
 @media(min-width:900px){.nav-int{position:sticky;top:calc(var(--topbar-h) + 14px);max-height:calc(100vh - var(--topbar-h) - 28px);overflow-y:auto}}
 .nav-item.active{background:rgba(var(--accent-rgb),0.13);color:var(--accent)}
+.nav-ic{width:20px;text-align:center;font-size:16px;flex-shrink:0}   /* v708 : icônes du menu */
+.nav.nav-icones{width:58px;padding:14px 6px}
+.nav.nav-icones .nav-item{justify-content:center;padding:10px 0}
+.nav.nav-icones .nav-lbl{display:none}
+.rg-boite{position:relative;flex:1;max-width:440px;min-width:160px;margin:0 14px}
+.rg-boite input{width:100%;padding:7px 12px 7px 32px;border-radius:9px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font-size:13.5px}
+.rg-boite .rg-loupe{position:absolute;left:10px;top:50%;transform:translateY(-50%);opacity:.6;font-size:13px;pointer-events:none}
+.rg-liste{position:absolute;top:calc(100% + 6px);left:0;right:0;min-width:340px;max-height:70vh;overflow-y:auto;background:var(--bg2);border:1px solid var(--border2);border-radius:12px;box-shadow:0 16px 36px rgba(0,0,0,.35);z-index:120;padding:6px}
+.rg-titre{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:8px 8px 4px}
+.rg-item{display:flex;gap:8px;align-items:baseline;padding:7px 8px;border-radius:8px;cursor:pointer;font-size:13.5px}
+.rg-item.sel,.rg-item:hover{background:rgba(var(--accent-rgb),0.13)}
+.rg-item .rg-sous{font-size:11.5px;color:var(--muted);margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
 .nav-item:hover{background:var(--bg3)}
 .main{flex:1;min-width:0;padding:20px;box-sizing:border-box}
 /* v672 : agenda Mois — une seule barre de défilement (la page); l'en-tête se cache en descendant et revient dès qu'on remonte un peu */
@@ -210,7 +222,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v707';   // v694 : v693 + Thor (discussion agenda dans l'en-tête) réunis
+const APP_VERSION = 'v708';   // v694 : v693 + Thor (discussion agenda dans l'en-tête) réunis
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -3800,6 +3812,64 @@ function ConvertisseurCard(){
   </div>;
 }
 // v276 : convertisseur pieds ⇄ mètres dans la barre du haut (partout). Sur téléphone : bouton 📏 qui ouvre un petit panneau.
+// v708 : recherche partout (barre du haut) — projets, suivi des factures, répertoire, agenda, soumissions ; Ctrl+K
+function RechercheGlobale({cfg, refreshKey, aller}){
+  const [q,setQ]=useState(''), [ouvert,setOuvert]=useState(false), [actif,setActif]=useState(false), [sel,setSel]=useState(0);
+  const inRef = useRef(null), boiteRef = useRef(null), itemsRef = useRef([]);
+  useEffect(()=>{ const k = e => { if((e.ctrlKey||e.metaKey) && String(e.key).toLowerCase()==='k'){ e.preventDefault(); setActif(true); setOuvert(true); inRef.current && inRef.current.focus(); inRef.current && inRef.current.select(); } };
+    const dehors = e => { if(boiteRef.current && !boiteRef.current.contains(e.target)) setOuvert(false); };
+    window.addEventListener('keydown', k); document.addEventListener('mousedown', dehors);
+    return ()=>{ window.removeEventListener('keydown', k); document.removeEventListener('mousedown', dehors); }; },[]);
+  const choisir = it => { if(!it) return; setOuvert(false); setQ(''); inRef.current && inRef.current.blur(); aller(it.cible, it.f); };
+  const clavier = e => { const L = itemsRef.current;
+    if(e.key==='Escape'){ setOuvert(false); e.target.blur(); }
+    else if(e.key==='ArrowDown'){ e.preventDefault(); setSel(i=>Math.min(i+1, Math.max(0, L.length-1))); }
+    else if(e.key==='ArrowUp'){ e.preventDefault(); setSel(i=>Math.max(0, i-1)); }
+    else if(e.key==='Enter'){ e.preventDefault(); choisir(L[sel] || L[0]); } };
+  return <div className="rg-boite" ref={boiteRef}>
+    <span className="rg-loupe">🔎</span>
+    <input ref={inRef} value={q} placeholder="Rechercher partout… (Ctrl+K)" onFocus={()=>{ setActif(true); setOuvert(true); }} onKeyDown={clavier}
+      onChange={e=>{ setQ(e.target.value); setSel(0); setOuvert(true); }}/>
+    {actif && ouvert && q.trim().length>=2 && <RechercheResultats cfg={cfg} refreshKey={refreshKey} q={q} sel={sel} setSel={setSel} choisir={choisir} itemsRef={itemsRef}/>}
+  </div>;
+}
+function RechercheResultats({cfg, refreshKey, q, sel, setSel, choisir, itemsRef}){
+  const D = useClientsData(cfg, refreshKey);
+  const clients = useMemo(()=>D.loading && !D.events.length ? {} : cvBuildClients(D.events||[], D.registry||[], D.factures||{}),[D.events, D.registry, D.factures]);
+  const R = useMemo(()=>{ try{ return D.fiches ? repConstruire({clients, registry:D.registry||[], factures:D.factures||{}, achats:D.achats||[], soumissions:D.soumissions||[], F:D.fiches, gcmeq:D.gcmeq||[]}) : null; }catch(e){ return null; } },[clients, D.fiches]);
+  const groupes = useMemo(()=>{
+    const mots = String(q).split(/\s+/).map(cvNorm).filter(Boolean); if(!mots.length) return [];
+    const ok = (...t) => { const h = cvNorm(t.filter(Boolean).join(' ')); return mots.every(m=>h.includes(m)); };
+    const proj = [], ag = [], aujS = new Date().toISOString().slice(0,10);
+    Object.values(clients).forEach(c=>(c.jobs||[]).forEach(j=>{
+      const nom = (c.code!=='PART' ? c.code+' ' : '')+j.name, f = {jobIds:[j.id], nom, ouvrir:c.code+j.id};
+      const nums = j.events.flatMap(e=>[e.as, e.ot, e.fac]).concat(j.factures||[]).filter(Boolean).join(' ');
+      if(ok(nom, c.name, j.address, j.po, (j.anciensNoms||[]).join(' '), nums)) proj.push({ic:'🏗️', t:nom, s:[j.address, j.last ? cvFmtDay(j.last)+' '+j.last.slice(0,4) : ''].filter(Boolean).join(' · '), cible:'projets', f, tri:j.last||''});
+      j.events.forEach(e=>{ if(ok(e.title, e.location)) ag.push({ic:'📅', t:e.title, s:cvFmtDay(e.day)+' '+String(e.day).slice(0,4), cible:'projets', f, tri:e.day, futur:e.day>=aujS}); });
+    }));
+    proj.sort((a,b)=>b.tri.localeCompare(a.tri));
+    ag.sort((a,b)=>(b.futur-a.futur) || (a.futur ? a.tri.localeCompare(b.tri) : b.tri.localeCompare(a.tri)));
+    const facs = Object.entries(D.factures||{}).map(([n,f])=>({n, ...f})).filter(f=>!f.annulee);
+    const parNom = {}; facs.forEach(f=>{ const nom = facNomEcrit(f) || f.client || ''; if(!nom) return; if(ok(nom, f.client, f.desc, f.po, f.n)) (parNom[nom] = parNom[nom] || []).push(f); });
+    const fac = Object.entries(parNom).map(([nom,l])=>({ic:'💵', t:nom, s:l.length+' facture'+(l.length>1?'s':''), cible:'factures', f:{vue:'toutes', q:nom}, tri:l.map(f=>f.date||'').sort().pop()||''}))
+      .sort((a,b)=>b.tri.localeCompare(a.tri));
+    const qN = String(q).trim(); if(/^\d{3,5}$/.test(qN) && D.factures && D.factures[qN]){ const f = D.factures[qN]; fac.unshift({ic:'💵', t:'Facture '+qN+' — '+(facNomEcrit(f)||f.client||''), s:f.date||'', cible:'factures', f:{vue:'toutes', q:qN}}); }
+    const rep = R ? [...(R.pers||[]).filter(p=>ok(p.nom, (p.noms||[]).join(' '), p.adresse, (p.adresses||[]).join(' '), (p.courriels||[]).join(' '), p.tel)).map(p=>({ic:'📇', t:p.nom, s:p.adresse||(p.adresses||[])[0]||'', cible:'repertoire', f:{nom:p.nom}})),
+      ...(R.contr||[]).filter(c=>ok(c.nom, c.code)).map(c=>({ic:'📇', t:c.nom||c.code, s:c.code, cible:'repertoire', f:{nom:c.nom||c.code}}))] : [];
+    const so = (D.soumissions||[]).filter(x=>ok(x.client, x.sujet, x.no, x.courriel)).sort((a,b)=>String(b.date).localeCompare(String(a.date)))
+      .map(x=>({ic:'📝', t:(x.no ? '#'+x.no+' ' : '')+(x.client||x.sujet||''), s:[x.date, x.montant ? cvMoney(x.montant) : ''].filter(Boolean).join(' · '), cible:'soumissions', f:{q:x.client||x.no}}));
+    return [['Projets', proj], ['Suivi des factures', fac], ['Répertoire', rep], ['Agenda', ag], ['Soumissions', so]].map(([t,l])=>[t, l.slice(0,6)]).filter(([,l])=>l.length);
+  },[q, clients, R, D.factures, D.soumissions]);
+  const plat = groupes.flatMap(([,l])=>l); itemsRef.current = plat;
+  let i = -1;
+  return <div className="rg-liste">
+    {D.loading && !D.events.length ? <div className="muted" style={{padding:10,fontSize:13}}>Lecture des données…</div>
+      : !plat.length ? <div className="muted" style={{padding:10,fontSize:13}}>Rien trouvé pour « {q} ».</div>
+      : groupes.map(([t,l])=><div key={t}><div className="rg-titre">{t}</div>
+        {l.map(it=>{ i++; const k = i; return <div key={k} className={'rg-item'+(k===sel ? ' sel' : '')} onMouseEnter={()=>setSel(k)} onMouseDown={e=>{ e.preventDefault(); choisir(it); }}>
+          <span>{it.ic}</span><span style={{fontWeight:600,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{it.t}</span>{it.s && <span className="rg-sous">{it.s}</span>}</div>; })}</div>)}
+  </div>;
+}
 function ConvertisseurBarre({compact}){
   const [pi,setPi]=useState(''); const [m,setM]=useState(''); const [ouvert,setOuvert]=useState(false);
   const lire = v => { const t = String(v||'').trim().replace(',','.'); const fi = t.match(/^(\d+(?:\.\d+)?)\s*(?:'|pi|pieds?)\s*(?:(\d+(?:\.\d+)?)\s*(?:"|po)?)?$/i);
@@ -21647,24 +21717,25 @@ function App(){
   const allerFiltre = (cible, f) => { NAV_FOCUS = {...f, cible, t:Date.now()}; setNavKey(k=>k+1); setNav(cible); setMenuMobile(false); window.scrollTo(0,0); };
   CRM_ALLER = allerFiltre;
   const navItems = [
-    {id:'dashboard',label:'Tableau de bord'},
-    {id:'agenda',label:'Agenda'},
-    {id:'repertoire',label:'Répertoire'},
-    {id:'projets',label:'Projets'},
-    {id:'suivi',label:'Suivi des factures'},   // v506 : Comptes clients + Bons de vente
-    {id:'compta',label:'Comptabilité'},   // v415 : le menu ouvre sur Comptes clients (« À facturer » du tableau de bord ouvre encore Bons de travail)
-    {id:'commandes',label:'Commandes'},
-    {id:'soumissions',label:'Soumissions'},   // v447 : Soumissions dans son propre menu
-    {id:'appelsService',label:'Appels de service'},
-    {id:'courriels',label:'Courriels'},
-    {id:'heures',label:'Employés'},
-    {id:'produits',label:'Inventaire'},   // v275 : Inventaire = Catalogue (ex-Produits) + Inventaire (ex-Stock)
-    {id:'reglages',label:'Réglages'}
+    {id:'dashboard',icon:'🏠',label:'Tableau de bord'},
+    {id:'agenda',icon:'📅',label:'Agenda'},
+    {id:'repertoire',icon:'📇',label:'Répertoire'},
+    {id:'projets',icon:'🏗️',label:'Projets'},
+    {id:'suivi',icon:'💵',label:'Suivi des factures'},   // v506 : Comptes clients + Bons de vente
+    {id:'compta',icon:'📊',label:'Comptabilité'},   // v415 : le menu ouvre sur Comptes clients (« À facturer » du tableau de bord ouvre encore Bons de travail)
+    {id:'commandes',icon:'🛒',label:'Commandes'},
+    {id:'soumissions',icon:'📝',label:'Soumissions'},   // v447 : Soumissions dans son propre menu
+    {id:'appelsService',icon:'🔧',label:'Appels de service'},
+    {id:'courriels',icon:'✉️',label:'Courriels'},
+    {id:'heures',icon:'👷',label:'Employés'},
+    {id:'produits',icon:'📦',label:'Inventaire'},   // v275 : Inventaire = Catalogue (ex-Produits) + Inventaire (ex-Stock)
+    {id:'reglages',icon:'⚙️',label:'Réglages'}
   ];
 
   return <div>
     <div className="topbar">
       <div style={{display:'flex',alignItems:'center',gap:10}}>{!isDesktop && <button className="btn btn-sm" onClick={()=>setMenuMobile(true)} aria-label="Menu" style={{fontSize:18,padding:'4px 11px'}}>☰</button>}<div className="logo"><img src="logo-se.png" alt="" style={{width:30,height:30,flexShrink:0}}/>Saran Électrique <span className="muted" style={{fontWeight:400,fontSize:11.5,fontFamily:'var(--font-body)'}}>{APP_VERSION}</span></div></div>
+      {isDesktop && <RechercheGlobale cfg={effectiveCfg} refreshKey={refreshKey} aller={allerFiltre}/>}
       <div style={{display:'flex',alignItems:'center',gap:14,flexWrap:'wrap'}}>
         <ConvertisseurBarre compact={!isDesktop}/>
         {configuredCals.length>1 && <div style={{display:'flex',gap:10,alignItems:'center'}}>
@@ -21676,7 +21747,7 @@ function App(){
           )}
         </div>}
         {data.loading && <div className="muted" style={{fontSize:12}}>Chargement...</div>}
-        {isDesktop && <button className="btn btn-sm" onClick={toggleNav} title="Afficher/cacher le menu">{navCollapsed?'☰ Menu':'⟨⟨ Cacher le menu'}</button>}
+        {isDesktop && <button className="btn btn-sm" onClick={toggleNav} title="Afficher/cacher le menu">{navCollapsed?'☰ Menu':'⟨⟨ Réduire le menu'}</button>}
         <button className="btn btn-sm" onClick={()=>setThorOpen(true)} title="Discuter avec Thor (agenda)">💬 Thor</button>
         <button className="btn btn-sm" onClick={handleRefresh} disabled={refreshing} title="Relire les Google Sheets et le calendrier">
           {refreshing ? 'Actualisation...' : '⟳ Refresh'}
@@ -21689,9 +21760,9 @@ function App(){
     </div>}
     <div className="shell">
       {!isDesktop && menuMobile && <div className="nav-fond" onClick={()=>setMenuMobile(false)}/>}
-      <div className={'nav'+(!isDesktop && menuMobile ? ' ouvert' : '')} style={(isDesktop && navCollapsed) ? {width:0,minWidth:0,padding:0,overflow:'hidden',border:'none'} : null}>
+      <div className={'nav'+(!isDesktop && menuMobile ? ' ouvert' : '')+(isDesktop && navCollapsed ? ' nav-icones' : '')}>   {/* v708 : menu caché = colonne d'icônes */}
         {!isDesktop && <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'2px 4px 10px'}}><b className="fh" style={{fontSize:15}}>Menu</b><button className="btn btn-sm" onClick={()=>setMenuMobile(false)} aria-label="Fermer">✕</button></div>}
-        <div className="nav-int">{navItems.map(n=><div key={n.id} className={"nav-item"+(nav===n.id || ((n.id==='compta' || n.id==='suivi') && CPT_NAV[nav] && cptGroupe(nav)===n.id) || (n.id==='produits' && nav==='stock')?' active':'')} onClick={()=>{ NAV_FOCUS = null; if(nav===n.id) setNavKey(k=>k+1); setNav(n.id); setMenuMobile(false); window.scrollTo(0,0); }}>{n.label}</div>)}</div>
+        <div className="nav-int">{navItems.map(n=><div key={n.id} className={"nav-item"+(nav===n.id || ((n.id==='compta' || n.id==='suivi') && CPT_NAV[nav] && cptGroupe(nav)===n.id) || (n.id==='produits' && nav==='stock')?' active':'')} onClick={()=>{ NAV_FOCUS = null; if(nav===n.id) setNavKey(k=>k+1); setNav(n.id); setMenuMobile(false); window.scrollTo(0,0); }} title={n.label}><span className="nav-ic">{n.icon}</span><span className="nav-lbl">{n.label}</span></div>)}</div>
       </div>
       <div className="main" style={(nav==='agenda' && isDesktop) ? {maxWidth:'none',width:'100%'} : null}>
         {data.err && <div className="card" style={{borderColor:'var(--danger)',marginBottom:14,color:'var(--danger)'}}>{data.err}</div>}
