@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v735';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v736';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -7629,6 +7629,38 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
       nb++; }
     return nb;
   }
+  // v736 : une job lâchée sur la place d'une autre prend son heure de départ ; les jobs suivantes du même gars sont poussées après (durées gardées)
+  async function placerEtPousser(src, liste, debutSrc){
+    const autres = liste.filter(e=>!(e.id===src.id && e.calendarId===src.calendarId) && !e.allDay).sort((a,b)=>String(a.start).localeCompare(String(b.start)));
+    const durSrc = dureeDe(src, debutSrc);
+    const ordre = [...autres.filter(e=>new Date(e.start) < debutSrc), {...src, start:debutSrc.toISOString(), end:new Date(debutSrc.getTime()+durSrc).toISOString(), allDay:false, __src:true}, ...autres.filter(e=>new Date(e.start) >= debutSrc)];
+    let fin = null, nb = 0;
+    for(const e of ordre){
+      const dur = e.__src ? durSrc : Math.max(15*60000, new Date(e.end)-new Date(e.start));
+      let deb = new Date(e.start); if(fin && deb < fin) deb = new Date(fin);
+      const f = new Date(deb.getTime()+dur); fin = f;
+      const orig = e.__src ? src : e;
+      if(!e.__src && new Date(orig.start).getTime()===deb.getTime() && new Date(orig.end).getTime()===f.getTime()) continue;
+      if(e.__src && !src.allDay && new Date(src.start).getTime()===deb.getTime() && new Date(src.end).getTime()===f.getTime()) continue;
+      setEvents(l=>l.map(x=>x.id===orig.id && x.calendarId===orig.calendarId ? {...x, start:deb.toISOString(), end:f.toISOString(), allDay:false} : x));
+      await window.gapi.client.calendar.events.patch({calendarId:orig.calendarId, eventId:orig.id, resource:{start:{dateTime:deb.toISOString(), timeZone:'America/Toronto', date:null}, end:{dateTime:f.toISOString(), timeZone:'America/Toronto', date:null}}});
+      nb++; }
+    return nb;
+  }
+  // v736 : vue Semaine — lâcher une job sur une autre job : elle prend sa place (et son gars), l'autre est poussée après
+  async function dropSurCarte(ev, cible, k){
+    const src = panneauDragRef.current; if(!src) return; ev.preventDefault(); ev.stopPropagation(); panneauDragRef.current = null;
+    if(src.id===cible.id && src.calendarId===cible.calendarId) return;
+    const jour = cible.allDay ? String(cible.start).slice(0,10) : localDateStr(new Date(cible.start));
+    if(cible.allDay || src.calendarId===EN_ATTENTE_CAL){ const d = new Date(jour+'T12:00:00'); if(CREW_COLORS[k]) return dropSemaine({preventDefault(){}, stopPropagation(){}}, d, k, src); return dropMois({preventDefault(){}, stopPropagation(){}}, d, src); }
+    try{
+      if(CREW_COLORS[k] && couloirDe(src)!==k && src.calendarId===CREW_CAL){ setEvents(l=>l.map(x=>x.id===src.id && x.calendarId===src.calendarId ? {...x, colorId:k, couleurId:k} : x)); await attitrerCouleur(src.calendarId, src.id, k, src.eventLabelId); }
+      const lane = events.filter(e=>!e.allDay && e.calendarId===CREW_CAL && localDateStr(new Date(e.start))===jour && (k==='attitrer' ? agendaGroupe(e)==='autre' : couloirDe(e)===k));
+      const n = await placerEtPousser(src, lane, new Date(cible.start));
+      toast('« '+(src.title||'Job')+' » placée à '+new Date(cible.start).toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'})+(n>1 ? ' — les suivantes sont poussées après.' : '.'), 'ok');
+    }catch(e){ toast('Erreur: '+apiErrMsg(e),'err'); }
+    setReloadKey(x=>x+1);
+  }
   async function deposerJour(src, d, h, fx){
     try{
       if(src.calendarId===EN_ATTENTE_CAL){   // v538 : job En attente (hachurée) déposée dans la grille → elle passe dans The Crew
@@ -7640,13 +7672,14 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
       const dansJour = e => !e.allDay && localDateStr(new Date(e.start))===jour && !(e.id===src.id && e.calendarId===src.calendarId);
       const parHeure = (a,b)=>String(a.start).localeCompare(String(b.start));
       const lane = kk => evVisibles.filter(e=>dansJour(e) && propre(e, kk) && e.calendarId===CREW_CAL).sort(parHeure);   // seulement les jobs de The Crew
-      const cible = lane(k), pos = Math.max(0, Math.min(cible.length, Math.floor((h-7)/(8.5/(cible.length+1)))));
-      cible.splice(pos, 0, src);
+      const cible = lane(k);
       if(k!==couloirDe(src) && k!=='autres' && CREW_COLORS[k]){ setEvents(l=>l.map(x=>x.id===src.id && x.calendarId===src.calendarId ? {...x, colorId:k, couleurId:k, labelId:''} : x));
         await attitrerCouleur(src.calendarId, src.id, k, src.labelId); }
-      await repartirJour(cible, d);
-      if(k!==ancien || localDateStr(new Date(src.start))!==jour) await repartirJour(lane(ancien), d);
-      toast((k!==ancien && CREW_COLORS[k] ? 'Attitrée à '+equipeNom(k)+' — ' : '')+'heures de la journée réparties de 7 h à 15 h 30.', 'ok');
+      // v736 : lâchée sur une job = elle prend son heure ; sinon l'heure visée ; les suivantes sont poussées après
+      let debut = aDate(d, quartH(Math.max(0, Math.min(23.5, h))));
+      const dessus = cible.find(e=>new Date(e.start) <= debut && debut < new Date(e.end)); if(dessus) debut = new Date(dessus.start);
+      await placerEtPousser(src, cible, debut);
+      toast((k!==ancien && CREW_COLORS[k] ? 'Attitrée à '+equipeNom(k)+' — ' : '')+'placée à '+debut.toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'})+(dessus ? ', '+(dessus.title||'l\'autre job')+' poussée après.' : '.'), 'ok');
     }catch(e){ toast('Erreur: '+apiErrMsg(e),'err'); }
     setReloadKey(n=>n+1);
   }
@@ -7669,18 +7702,18 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
     appliquerOuCeduler({ev:src, allDay:false, debut, fin:new Date(debut.getTime()+dureeDe(src, debut))});
   }
   // v734 : vue Semaine — lâcher une job sur la ligne d'un employé change aussi l'employé (couleur / libellé dans Google)
-  async function dropSemaine(ev, d, k){
-    const src = panneauDragRef.current; if(!src) return;
+  async function dropSemaine(ev, d, k, srcDonnee){
+    const src = srcDonnee || panneauDragRef.current; if(!src) return;
     const versGars = CREW_COLORS[k] && couloirDe(src)!==k && src.calendarId===CREW_CAL;
-    dropMois(ev, d);
+    dropMois(ev, d, src);
     if(!versGars) return;
     setEvents(l=>l.map(x=>x.id===src.id && x.calendarId===src.calendarId ? {...x, colorId:k, couleurId:k} : x));
     try{ await attitrerCouleur(src.calendarId, src.id, k, src.eventLabelId); toast('Attitrée à '+equipeNom(k)+'.', 'ok'); }
     catch(e){ toast('Erreur (employé) : '+apiErrMsg(e), 'err'); }
     setReloadKey(x=>x+1);
   }
-  function dropMois(ev, d){
-    const src = panneauDragRef.current; if(!src) return; ev.preventDefault(); ev.stopPropagation(); panneauDragRef.current = null;
+  function dropMois(ev, d, srcDonnee){
+    const src = srcDonnee || panneauDragRef.current; if(!src) return; ev.preventDefault(); ev.stopPropagation(); panneauDragRef.current = null;
     if(src.allDay){ appliquerOuCeduler({ev:src, allDay:true, date:localDateStr(d)}); return; }
     const o = new Date(src.start), debut = new Date(d); debut.setHours(o.getHours(), o.getMinutes(), 0, 0);
     appliquerOuCeduler({ev:src, allDay:false, debut, fin:new Date(debut.getTime()+dureeDe(src))});
@@ -7952,7 +7985,7 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
       const propreS = (e, k) => k==='attitrer' ? agendaGroupe(e)==='autre' && !cachees.includes('autre') : k==='autres' ? propre(e, 'autres') && agendaGroupe(e)!=='autre' : propre(e, k);
       const cols = (()=>{ const l = EQUIPES_ORDRE.filter(k=>CREW_COLORS[k] && !cachees.includes(k)); if(evVisibles.some(e=>propreS(e, 'attitrer'))) l.unshift('attitrer'); /* v734 : en haut */ if(evVisibles.some(e=>!e.allDay && propreS(e, 'autres'))) l.push('autres'); return l; })();
       const heure = e => e.allDay ? 'Journée' : new Date(e.start).toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'});
-      const carte = (e, aide, k) => <div key={e.id+(aide ? '-avec-'+k : '')} onClick={ev=>{ ev.stopPropagation(); setEditEvent(e); }}
+      const carte = (e, aide, k) => <div key={e.id+(aide ? '-avec-'+k : '')} onClick={ev=>{ ev.stopPropagation(); setEditEvent(e); }} onDragOver={aide ? undefined : sur} onDrop={aide ? undefined : (ev=>dropSurCarte(ev, e, k))}
         draggable={isDesktop && !aide} onDragStart={ev=>{ ev.stopPropagation(); panneauDragRef.current = e; dragGrilleRef.current = true; ev.dataTransfer.effectAllowed = 'move'; try{ ev.dataTransfer.setData('text/plain', e.id); }catch(x){} }} onDragEnd={()=>{ panneauDragRef.current = null; }}
         title={(aide ? 'Avec '+equipeNom(k)+' — ' : '')+e.title+(e.location ? '\n📍 '+e.location : '')}
         style={{cursor:isDesktop && !aide ? 'grab' : 'pointer',...agendaStyle(e),...(aide ? {opacity:.62,outline:'2px dashed '+(GCAL_COLOR_MAP[k]||'var(--muted)'),outlineOffset:-2} : {}),fontSize:12.5,lineHeight:1.25,padding:'5px 8px',borderRadius:6,marginBottom:5}}>
