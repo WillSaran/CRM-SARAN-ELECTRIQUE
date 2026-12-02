@@ -8759,7 +8759,7 @@ function PaiAge({f}){ const a = f.ageFac!=null ? f.ageFac : f.age; if(f.etat==='
   return <span title="Jours depuis la date de la facture" style={{fontSize:11.5, padding:'0 6px', borderRadius:6, color:st ? st.c : 'var(--muted)', background:st ? st.bg : 'transparent', fontWeight:st ? st.fw : 400, whiteSpace:'nowrap'}}>{a} j</span>; }
 const paiAujourdhui = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 
-function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees, vieillissement}){
+function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees, vieillissement, recevoir}){   // v734 : recevoir = Comptes à recevoir (âge, en attente, paiements à la main) ; sinon Paiements = à attribuer + reçus
   const id = cfg.memoireFacturesSpreadsheetId;
   // v186 : Répertoire (même lecture que l'onglet Répertoire) pour mettre un nom sur les courriels des factures
   const [repTick,setRepTick]=useState(0);
@@ -8836,7 +8836,7 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
       setRepTick(t=>t+1); })();
   },[data, R, parJob]);
   const [err,setErr]=useState('');
-  const [sous,setSous]=useState('confirmer');
+  const [sous,setSous]=useState(recevoir ? 'age' : 'confirmer'), [cliOuv,setCliOuv]=useState(null), [payeJusq,setPayeJusq]=useState('');   // v734
   const [busy,setBusy]=useState('');
   const [autre,setAutre]=useState({});          // row -> numéros tapés à la main
   // v561 : remboursement d'une dépense (un fournisseur nous renvoie de l'argent) — pas un paiement de client
@@ -9078,11 +9078,12 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
   // v250 : factures de l'import du logiciel sans PDF ni courriel (ni paiement) — à déposer dans « Factures PDF »
   const aDeposer = Object.values(A.F).filter(f=>f.etat==='adeposer' && filtreF(f)).sort((a,b)=>(+b.num)-(+a.num));
   const totalDu = aRecevoir.reduce((s,f)=>s+f.solde,0);
-  if(vieillissement) return <PaiVieillissement G={paiGroupesCompagnies(aRecevoir, FR)}/>;   // v418 : Comptes à recevoir = mêmes chiffres que « En attente de paiement »
+  if(vieillissement) return <PaiVieillissement G={paiGroupesCompagnies(aRecevoir, FR)}/>;
+  const ouvrirClient = cle => { setCliOuv(cle); setPayeJusq(''); if(String(cle).startsWith('C:')) setCieOuv(o=>({...o, [cle]:true})); };   // v734   // v418 : Comptes à recevoir = mêmes chiffres que « En attente de paiement »
   // v199 : argent reçu depuis le 1er juillet (virements, dépôts, chèques, comptant) — sauf les paiements marqués « Ignoré » (argent personnel, remboursement…)
   // v235 : un paiement confirmé seulement pour des factures d'avant le 1er juillet (année fiscale précédente) n'est pas compté dans le total
   const V = data.factures.__vieilles || {}, anneePrec = p => p.confirmees.length>0 && p.confirmees.every(n=>V[n]);
-  const recus = data.paiements.filter(p=>!p.archive && p.statut!=='Ignoré' && !/^rembours/i.test(p.statut||'') && !/^escompte/i.test(p.source) && String(p.date).slice(0,10)>=PAI_DEBUT && !(/^confirm/i.test(p.statut) && anneePrec(p)));
+  const recus = data.paiements.filter(p=>!p.archive && p.statut!=='Ignoré' && !/^rembours/i.test(p.statut||'') && !/^(escompte|solde d.ouverture)/i.test(p.source) && String(p.date).slice(0,10)>=PAI_DEBUT && !(/^confirm/i.test(p.statut) && anneePrec(p)));
   const totalRecu = recus.reduce((s,p)=>s+(p.montant||0),0);
   const nbPrec = data.paiements.filter(p=>!p.archive && String(p.date).slice(0,10)>=PAI_DEBUT && /^confirm/i.test(p.statut) && !/^escompte/i.test(p.source) && anneePrec(p)).length;
   const attente = A.attente.filter(filtreP).sort((a,b)=>b.date.localeCompare(a.date));
@@ -9152,17 +9153,21 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
       <span className="muted"> — pour annuler : « Reçus » › ↩</span>
       <div className="muted" style={{marginTop:4}}>{autoConf.slice(0,40).map(x=>x.de+' '+cvMoney(x.montant)+' → #'+x.factures.join(', #')).join(' · ')}{autoConf.length>40?' …':''}</div>
     </div>}
-    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10,marginBottom:10}}>
-      <Tuile v={attente.length} l="paiements reçus à confirmer" c={attente.length?'var(--warning)':'var(--success)'} onClick={()=>setSous('confirmer')}/>
+    {!recevoir && <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10,marginBottom:10}}>
+      <Tuile v={attente.length} l="paiements reçus à attribuer" c={attente.length?'var(--warning)':'var(--success)'} onClick={()=>setSous('confirmer')}/>
       <Tuile v={'+ '+cvMoney(totalRecu)} l={'reçus depuis le 1er juillet · '+recus.length+' paiement'+(recus.length>1?'s':'')+(nbPrec ? ' (sans '+nbPrec+' pour des factures d\'avant juillet)' : '')} c="var(--success)" onClick={()=>setSous('recus')}/>
+    </div>}
+    {recevoir && <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10,marginBottom:10}}>
       {(()=>{ const nf = aRecevoir.filter(f=>f.etat!=='credit').length, nc = aRecevoir.length - nf;
-        return <Tuile v={cvMoney(totalDu)} l={'En attente de paiement / en souffrance · '+nf+' facture'+(nf>1?'s':'')+(nc ? ' − '+nc+' crédit'+(nc>1?'s':'') : '')} c="var(--accent)" onClick={()=>setSous('recevoir')}/>; })()}
-    </div>
+        return <Tuile v={cvMoney(totalDu)} l={'à recevoir · '+nf+' facture'+(nf>1?'s':'')+(nc ? ' − '+nc+' crédit'+(nc>1?'s':'') : '')} c="var(--accent)" onClick={()=>setSous('recevoir')}/>; })()}
+      {(()=>{ const fs = aRecevoir.filter(f=>f.etat!=='credit' && (f.ageFac||0)>60); return <Tuile v={cvMoney(fs.reduce((t,f)=>t+f.solde,0))} l={'plus de 60 jours · '+fs.length+' facture'+(fs.length>1?'s':'')} c={fs.length?'var(--danger)':'var(--success)'} onClick={()=>setSous('age')}/>; })()}
+    </div>}
     <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
-      {[['confirmer','À confirmer ('+attente.length+')'],['recevoir','En attente de paiement ('+aRecevoir.length+')'],['recus','Reçus'],...(aDeposer.length ? [['deposer','Factures à déposer ('+aDeposer.length+')']] : [])].map(([k,l])=>
+      {(recevoir ? [['age','Par âge'],['recevoir','En attente de paiement ('+aRecevoir.length+')'],...(aDeposer.length ? [['deposer','Factures à déposer ('+aDeposer.length+')']] : [])]
+                 : [['confirmer','À attribuer ('+attente.length+')'],['recus','Reçus']]).map(([k,l])=>
         <button key={k} className={'btn btn-sm'+(sous===k?' btn-p':'')} onClick={()=>setSous(k)}>{l}</button>)}
-      <button className="btn btn-sm" style={{marginLeft:'auto'}} onClick={()=>ouvrirManuel([])}>💵 Paiement chèque / comptant</button>
-      <label className="btn btn-sm" style={{cursor:'pointer'}} title="Relevé de compte de la Caisse (PDF) ou factures (.json préparé par Claude)">📥 Importer<input type="file" accept=".pdf,application/pdf,.json,application/json" style={{display:'none'}} onChange={e=>{ const f = e.target.files[0]; e.target.value=''; if(!f) return; if(/\.pdf$/i.test(f.name) || f.type==='application/pdf') lireReleve(f); else lireImport(f); }}/></label>
+      {recevoir && <button className="btn btn-sm" style={{marginLeft:'auto'}} onClick={()=>ouvrirManuel([])}>💵 Paiement chèque / comptant</button>}
+      <label className="btn btn-sm" style={{cursor:'pointer',...(recevoir ? {} : {marginLeft:'auto'})}} title="Relevé de compte de la Caisse (PDF) ou factures (.json préparé par Claude)">📥 Importer<input type="file" accept=".pdf,application/pdf,.json,application/json" style={{display:'none'}} onChange={e=>{ const f = e.target.files[0]; e.target.value=''; if(!f) return; if(/\.pdf$/i.test(f.name) || f.type==='application/pdf') lireReleve(f); else lireImport(f); }}/></label>
     </div>
 
     {fp && <div className="card" style={{marginBottom:10,borderColor:'var(--accent)',fontSize:13}}>
@@ -9247,7 +9252,7 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
         <div className="field"><label>Facture(s)</label><input value={manuel.nums} onChange={e=>setManuel({...manuel, nums:e.target.value})} placeholder="1234, 1235"/></div>
         <div className="field"><label>Montant reçu</label><input value={manuel.montant} onChange={e=>setManuel({...manuel, montant:e.target.value})} inputMode="decimal"/></div>
         <div className="field"><label>Date</label><input type="date" value={manuel.date} onChange={e=>setManuel({...manuel, date:e.target.value})}/></div>
-        <div className="field"><label>Mode</label><select value={manuel.mode} onChange={e=>setManuel({...manuel, mode:e.target.value})}>{['Chèque','Comptant','Dépôt direct','Interac','Autre'].map(m=><option key={m}>{m}</option>)}</select></div>
+        <div className="field"><label>Mode</label><select value={manuel.mode} onChange={e=>setManuel({...manuel, mode:e.target.value})}>{['Chèque','Comptant','Dépôt direct','Interac','Autre','Escompte / crédit accordé'].map(m=><option key={m}>{m}</option>)}</select></div>
       </div>
       {(()=>{ // v256 : les autres factures pas encore payées du même client (même les « doublons » cachés) — clique pour ajouter ou retirer
         const ns = paiNums(manuel.nums); if(!ns.length) return null;
@@ -9268,7 +9273,7 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
       <div style={{display:'flex',gap:6,marginTop:8}}><button className="btn btn-sm btn-p" disabled={busy==='manuel'} onClick={ajouterManuel}>{busy==='manuel'?'…':'Inscrire'}</button><button className="btn btn-sm" disabled={busy==='manuel'} onClick={()=>setManuel(null)}>Annuler</button></div>
     </div></div>}
 
-    {sous==='confirmer' && <div className="card">
+    {!recevoir && sous==='confirmer' && <div className="card">
       <div className="muted" style={{fontSize:12.5,marginBottom:6}}>Virements reçus pas encore associés à une facture. Rien n'est associé tant que tu ne confirmes pas.{A.anciens.length>0 && <> {A.anciens.length} paiement{A.anciens.length>1?'s':''} pour des factures d'avant le 1er juillet {A.anciens.length>1?'sont rangés':'est rangé'} dans « Reçus ».</>}{A.archives.length>0 && <> Les paiements d'avant le 1er juillet 2026 sont archivés.</>}</div>
       {!attente.length && <div className="muted" style={{padding:'8px 0'}}>Rien à confirmer.</div>}
       {groupesV.map(g=>{ const b = busy===g.id;
@@ -9334,7 +9339,8 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
         </div>; })}
     </div>}
 
-    {sous==='recevoir' && <div className="card">
+    {recevoir && sous==='age' && <PaiVieillissement G={paiGroupesCompagnies(aRecevoir, FR)} onClient={ouvrirClient}/>}
+    {recevoir && sous==='recevoir' && <div className="card">
       <div className="muted" style={{fontSize:12.5,marginBottom:6}}>Factures en attente de paiement (ou payées en partie), par client, la plus vieille en premier. Les notes de crédit pas encore utilisées sont déduites du total du client, comme sur son état de compte.{aux ? ' Les factures d\'avant le 1er juillet encore dues viennent de l\'auxiliaire des comptes à recevoir au '+cvFmtDay(aux.date)+' ('+aux.fichier+') ; un paiement reçu depuis les ferme.' : ''}</div>
       {(()=>{ const b = [[30,'Plus de 30 jours'],[60,'Plus de 60 jours'],[120,'Plus de 120 jours']].map(([n,l])=>{ const fs = aRecevoir.filter(f=>f.etat!=='credit' && f.ageFac>n);
           return {l, n:fs.length, v:Math.round(fs.reduce((t,f)=>t+f.solde,0)*100)/100, st:paiAgeCouleur(n+1)}; }).filter(x=>x.n>0);
@@ -9342,8 +9348,20 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
       {!aRecevoir.length && <div className="muted" style={{padding:'8px 0'}}>Tout est payé.</div>}
       {(()=>{ const G = paiGroupesCompagnies(aRecevoir, FR);   // v249 : même compagnie = une seule ligne
         const ageT = f => Math.max(f.age||0, f.ageFac||0);   // v427 : les factures de l'auxiliaire (avant juillet, sans date d'envoi) se classent par leur âge réel — avant, elles tombaient en bas de la liste
-        return G.map(x=>[x.nom, x.fs.sort((a,b)=>ageT(b)-ageT(a)), x.k]).sort((a,b)=>ageT(b[1][0])-ageT(a[1][0])).map(([k,fs,cleG])=>
-          <div key={cleG} style={{padding:'8px 0',borderBottom:'1px solid var(--border)'}}>
+        return G.map(x=>[x.nom, x.fs.sort((a,b)=>ageT(b)-ageT(a)), x.k]).sort((a,b)=>ageT(b[1][0])-ageT(a[1][0])).map(([k,fs,cleG])=>{ const vieux = fs.filter(f=>f.etat!=='credit' && f.ageFac!=null).reduce((m,f)=>Math.max(m,f.ageFac),-1), sv = (data.suivi||{})[cleG];
+          return <div key={cleG} style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',alignItems:'center',padding:'8px 4px',borderBottom:'1px solid var(--border)',cursor:'pointer'}} onClick={()=>ouvrirClient(cleG)} title="Ouvrir le compte de ce client">
+            <span><b style={{color:'var(--accent)'}}>{k}</b>{sv && sv.note ? <span className="muted" style={{fontSize:12,fontStyle:'italic'}}> · {sv.note.slice(0,60)}</span> : null}</span>
+            <span style={{display:'flex',gap:8,alignItems:'center'}}>{vieux>30 ? <PaiAge f={{ageFac:vieux}}/> : null}<b style={{fontVariantNumeric:'tabular-nums'}}>{cvMoney(fs.reduce((t,f)=>t+f.solde,0))}</b><span className="muted" style={{fontSize:12}}>{fs.length} facture{fs.length>1?'s':''} ›</span></span></div>; }); })()}
+    </div>}
+
+    {recevoir && cliOuv && (()=>{ /* v734 : fenêtre du compte d'un client — comme les projets */
+      const x = paiGroupesCompagnies(aRecevoir, FR).find(g=>g.k===cliOuv);
+      const fermer = () => setCliOuv(null);
+      if(!x) return <Modal title="Compte du client" onClose={fermer}><div className="muted">Plus rien à recevoir pour ce client.</div></Modal>;
+      const ageT = f => Math.max(f.age||0, f.ageFac||0), fs = x.fs.slice().sort((a,b)=>ageT(b)-ageT(a)), k = x.nom, cleG = x.k;
+      const jusq = payeJusq ? fs.filter(f=>f.etat!=='credit' && f.solde>0.05 && String(f.date||'').slice(0,10)<=payeJusq) : [];
+      return <Modal title={'Compte à recevoir — '+k} onClose={fermer} wide>
+        <div>
             <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',alignItems:'center',cursor:String(cleG).startsWith('C:')?'pointer':'default'}}
               onClick={()=>{ if(String(cleG).startsWith('C:')) setCieOuv(o=>({...o, [cleG]:!o[cleG]})); }}>
               <span>{String(cleG).startsWith('C:') && <span className="muted" style={{display:'inline-block',width:14}}>{cieOuv[cleG] ? '▾' : '▸'}</span>}<b style={{color:'var(--accent)'}}>{k}</b>{fs[0].nomRep && fs[0].client.includes('@') && <span className="muted" style={{fontSize:11.5}}> · {fs[0].client}</span>}
@@ -9389,8 +9407,8 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
                 {f.pdf && <a href={repPdf(f.pdf)} target="_blank" rel="noopener" style={{color:'var(--accent)'}}>PDF</a>}
                 {f.etat!=='credit' && <button className="btn btn-sm" onClick={()=>ouvrirManuel([f])}>💵 Payée</button>}
                 {annule===f.num
-                  ? <button className="btn btn-sm btn-danger" disabled={busy==='a'+f.num} onClick={()=>annulerFacture(f)}>{busy==='a'+f.num?'…':'Confirmer : annuler'}</button>
-                  : <button className="btn btn-sm" disabled={!!busy} title={f.etat==='credit' ? 'Crédit déjà utilisé ou annulé : il ne sera plus déduit' : 'Facture faite en double ou annulée : elle ne sera plus comptée à recevoir'} onClick={()=>setAnnule(f.num)}>✕</button>}
+                  ? <button className="btn btn-sm btn-danger" disabled={busy==='a'+f.num} onClick={()=>annulerFacture(f)}>{busy==='a'+f.num?'…':'Confirmer : retirer'}</button>
+                  : <button className="btn btn-sm" disabled={!!busy} title={f.etat==='credit' ? 'Crédit déjà utilisé ou annulé : il ne sera plus déduit' : 'Facture faite en double ou annulée : elle ne sera plus comptée à recevoir'} onClick={()=>setAnnule(f.num)}>🗑 Retirer</button>}
               </span>
             </div>;
               if(!String(cleG).startsWith('C:')) return fs.map(ligneF);
@@ -9403,8 +9421,8 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
                   {f.pdf && <a href={repPdf(f.pdf)} target="_blank" rel="noopener" style={{color:'var(--accent)'}}>PDF</a>}
                   {f.etat!=='credit' && <button className="btn btn-sm" onClick={()=>ouvrirManuel([f])}>💵 Payée</button>}
                   {annule===f.num
-                    ? <button className="btn btn-sm btn-danger" disabled={busy==='a'+f.num} onClick={()=>annulerFacture(f)}>{busy==='a'+f.num?'…':'Confirmer : annuler'}</button>
-                    : <button className="btn btn-sm" disabled={!!busy} title={f.etat==='credit' ? 'Crédit déjà utilisé ou annulé : il ne sera plus déduit' : 'Facture faite en double ou annulée : elle ne sera plus comptée à recevoir'} onClick={()=>setAnnule(f.num)}>✕</button>}
+                    ? <button className="btn btn-sm btn-danger" disabled={busy==='a'+f.num} onClick={()=>annulerFacture(f)}>{busy==='a'+f.num?'…':'Confirmer : retirer'}</button>
+                    : <button className="btn btn-sm" disabled={!!busy} title={f.etat==='credit' ? 'Crédit déjà utilisé ou annulé : il ne sera plus déduit' : 'Facture faite en double ou annulée : elle ne sera plus comptée à recevoir'} onClick={()=>setAnnule(f.num)}>🗑 Retirer</button>}
                 </span></div>;
               const P = {}; fs.forEach(f=>{ const j = jobDeFac[f.num], reg = f.po ? regParPO[f.po] : null;
                 const pk = j ? 'j:'+j.id : f.po ? 'po:'+f.po : 'n:'+(cvNorm(f.nom)||'sans');
@@ -9414,10 +9432,19 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
                 <div style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:13}}><span><b>{pr.titre}</b>{pr.po && <span className="muted"> · {pr.po}</span>}</span>
                   <span style={{fontVariantNumeric:'tabular-nums',fontWeight:600}}>{cvMoney(pr.fs.reduce((t,f)=>t+f.solde,0))}</span></div>
                 {pr.fs.sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(ligneC)}</div>); })()}
-          </div>); })()}
-    </div>}
+          </div>
+        <div style={{marginTop:10,padding:'8px 10px',border:'1px dashed var(--border2)',borderRadius:8,fontSize:12.5}}>
+          <b>Déjà payé jusqu'au…</b> <span className="muted">— pour un client qui avait réglé avant le suivi dans le CRM (n'est pas compté dans les « reçus »)</span>
+          <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',marginTop:4}}><input type="date" value={payeJusq} onChange={e=>setPayeJusq(e.target.value)}/>
+            {payeJusq && <span>{jusq.length} facture{jusq.length>1?'s':''} · {cvMoney(jusq.reduce((t,f)=>t+f.solde,0))}</span>}
+            <button className="btn btn-sm" disabled={!jusq.length || busy==='manuel'} onClick={async()=>{ if(!confirm('Marquer payées les '+jusq.length+' facture(s) de '+k+' datées jusqu\'au '+payeJusq+' ('+cvMoney(jusq.reduce((t,f)=>t+f.solde,0))+') ?')) return;
+              setBusy('manuel'); try{ await paiOnglet(id); const ns = jusq.map(f=>f.num), mt = Math.round(jusq.reduce((t,f)=>t+f.solde,0)*100)/100;
+                await sheetsAppendRow(id, 'Paiements', ['manuel-'+Date.now(), payeJusq, k, mt, 'Déjà payé jusqu\'au '+payeJusq, '', ns.join(', '), '', 'Solde d\'ouverture', ns.join(', '), 'Confirmé', 'Déjà payé (avant le suivi) — inscrit dans le CRM le '+paiAujourdhui()]);
+                setPayeJusq(''); setTick(t=>t+1); }catch(e){ alert('Impossible : '+apiErrMsg(e)); } setBusy(''); }}>Marquer payées</button></div></div>
+        <div className="muted" style={{fontSize:11.5,marginTop:8}}>💵 Payée : paiement complet ou partiel (change le montant) et « Escompte / crédit accordé » dans Mode. 🗑 Retirer : la facture n'est plus attendue (doublon, annulée, mauvaise créance).</div>
+      </Modal>; })()}
 
-    {sous==='deposer' && <div className="card">
+    {recevoir && sous==='deposer' && <div className="card">
       <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginBottom:8}}>
         <button className="btn btn-sm btn-p" onClick={async()=>{ try{ if(!peutLireCourriels()) await requestToken('consent', SCOPE_GMAIL_LIRE); const r = await factEnvoisAuto(cfg, true);
             alert(r.n ? r.n+' facture(s) trouvée(s) dans tes courriels envoyés : '+r.nums.map(n=>'#'+n).join(', ')+'. Elles passent en « en attente de paiement ».' : 'Aucune de ces factures n\'a été envoyée par courriel.'); setTick(t=>t+1); }
@@ -9430,7 +9457,7 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
       </div>)}
     </div>}
 
-    {sous==='recus' && <div className="card">
+    {!recevoir && sous==='recus' && <div className="card">
       <div style={{display:'flex',gap:5,flexWrap:'wrap',alignItems:'center',marginBottom:8}}>
         {[['tous','Tous',tous.length],['confirmes','Confirmés',tous.filter(estConf).length],['aconfirmer','À confirmer',tous.filter(estAConf).length],['ignores','Ignorés',tous.filter(estIgn).length],['remb','Remboursements de dépenses',tous.filter(estRemb).length]].map(([k,l,n])=>
           <button key={k} className={'btn btn-sm'+(recuF===k?' btn-p':'')} onClick={()=>setRecuF(k)}>{l} ({n})</button>)}
@@ -20874,10 +20901,10 @@ function ComptesRecevoirView({cfg, cfgRep, refreshKey, contacts}){
     <div style={{display:'flex',gap:6,marginBottom:10}}>
       <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Chercher un client ou un no de facture…" style={{flex:'1 1 200px',width:'auto',minWidth:0,padding:'6px 10px'}}/>
       {q && <button className="btn btn-sm" onClick={()=>setQ('')}>✕</button>}</div>
-    <PaiementsView cfg={cfg} cfgRep={cfgRep} refreshKey={refreshKey} q={q} contacts={contacts} vieillissement/>
+    <PaiementsView cfg={cfg} cfgRep={cfgRep} refreshKey={refreshKey} q={q} contacts={contacts} recevoir/>
   </div>;
 }
-function PaiVieillissement({G}){
+function PaiVieillissement({G, onClient}){
   const [ouv,setOuv]=useState({});
   const COL = [['c','Courant'],['j30','30 j'],['j60','60 j'],['j90','90 j et plus']];
   const tranche = j => j==null || j<=30 ? 'c' : j<=60 ? 'j30' : j<=90 ? 'j60' : 'j90';
@@ -20891,8 +20918,8 @@ function PaiVieillissement({G}){
       <thead><tr className="muted" style={{textAlign:'right',fontSize:12}}><th style={{textAlign:'left',padding:'4px 0'}}>Client</th>{COL.map(([k,l])=><th key={k}>{l}</th>)}<th>Total</th></tr></thead>
       <tbody>
         {L.map(c=><React.Fragment key={c.k}>
-          <tr style={{borderTop:'1px solid var(--border)',cursor:'pointer'}} onClick={()=>setOuv(o=>({...o, [c.k]:!o[c.k]}))}>
-            <td style={{padding:'6px 0'}}>{ouv[c.k] ? '▾' : '▸'} {c.nom} <span className="muted" style={{fontSize:11.5}}>({c.fs.length})</span></td>
+          <tr style={{borderTop:'1px solid var(--border)',cursor:'pointer'}} onClick={()=>onClient ? onClient(c.k) : setOuv(o=>({...o, [c.k]:!o[c.k]}))}>
+            <td style={{padding:'6px 0'}}>{onClient ? '›' : ouv[c.k] ? '▾' : '▸'} {c.nom} <span className="muted" style={{fontSize:11.5}}>({c.fs.length})</span></td>
             {COL.map(([k])=><React.Fragment key={k}>{cel(c[k], k)}</React.Fragment>)}<td style={{textAlign:'right',fontWeight:700,fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'}}>{cvMoney(c.total)}</td></tr>
           {ouv[c.k] && c.fs.slice().sort((a,b)=>(b.ageFac||0)-(a.ageFac||0)).map(f=><tr key={f.num} style={{fontSize:12.5}}>
             <td style={{padding:'3px 0 3px 18px'}}>{f.pdf ? <a href={'https://drive.google.com/file/d/'+f.pdf+'/view'} target="_blank" rel="noopener" style={{color:'var(--accent)'}}>#{f.num}</a> : '#'+f.num} <span className="muted">· {cvFmtDay(String(f.date||f.envoi||'').slice(0,10))}{f.ageFac!=null ? ' · '+f.ageFac+' j' : ''}{f.etat==='partielle' ? ' · payée en partie' : f.etat==='credit' ? ' · crédit' : ''}{f.desc ? ' · '+String(f.desc).slice(0,50) : ''}</span></td>
