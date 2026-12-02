@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v738';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v739';   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -16317,6 +16317,42 @@ function useBonsCommande(cfg){
   return {bons, lire, ajouter, statut};
 }
 
+// v739 : Bons en attente — un bon est enregistré dès qu'on le crée (La mémoire — Jobs › « Bons en attente », sans prix),
+// préparé (par William ou Claude), confirmé par William, puis envoyé au fournisseur. Statuts : En attente → Confirmé → Envoyé (ou Supprimé).
+const BA_ONGLET = 'Bons en attente', BA_ENTETE = ['Id','Créé','Statut','Référence','Contenu (JSON)','Mis à jour'];
+function baMaintenant(){ const d = new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,16).replace('T',' '); }
+function useBonsAttente(cfg){
+  const id = cfg.memoireJobsSpreadsheetId;
+  const [liste,setListe]=useState([]); const [lu,setLu]=useState(false);
+  const E = useRef({existe:false, rows:{}, statuts:{}, enCours:{}});
+  const lire = useCallback(async(force)=>{
+    if(!id){ setLu(true); return []; }
+    try{ const r = await lireCache(id, qSheet(BA_ONGLET)+'!A1:F', force); E.current.existe = true;
+      const tous = (r.result.values||[]).slice(1).map((x,i)=>{ let c = null; try{ c = JSON.parse(x[4]||'null'); }catch(e){}
+        return {row:i+2, id:String(x[0]||'').trim(), cree:x[1]||'', statut:String(x[2]||'En attente'), ref:x[3]||'', bc:c, maj:x[5]||''}; }).filter(b=>b.id);
+      tous.forEach(b=>{ E.current.rows[b.id] = b.row; E.current.statuts[b.id] = b.statut; });
+      const l = tous.filter(b=>b.bc && !/^(Envoyé|Supprimé)$/.test(b.statut)).sort((a,b)=>String(b.maj).localeCompare(String(a.maj)));
+      setListe(l); setLu(true); return l; }
+    catch(e){ setListe([]); setLu(true); return []; }
+  },[id]);
+  useEffect(()=>{ lire(); },[lire]);
+  const sauver = async (b, statut) => { const st = statut || b.statut || 'En attente', maj = baMaintenant(), cree = b.cree || maj;
+    const ligne = [b.id, cree, st, b.ref||'', JSON.stringify({...b, statut:st, cree}), maj];
+    const avant = E.current.enCours[b.id];
+    const p = (async()=>{ if(avant) await avant.catch(()=>{});
+      if(!E.current.existe){ await ensureSheetsExist(id, [{name:BA_ONGLET, headers:BA_ENTETE}]); E.current.existe = true; }
+      if(E.current.rows[b.id]) await sheetsUpdateRow(id, qSheet(BA_ONGLET), E.current.rows[b.id], ligne);
+      else { await sheetsAppendRow(id, qSheet(BA_ONGLET), ligne); await lire(true); }
+      E.current.statuts[b.id] = st; })();
+    E.current.enCours[b.id] = p;
+    try{ await p; } finally{ if(E.current.enCours[b.id]===p) delete E.current.enCours[b.id]; }
+    setListe(l=>{ const autres = l.filter(x=>x.id!==b.id); return /^(Envoyé|Supprimé)$/.test(st) ? autres : [{row:E.current.rows[b.id], id:b.id, cree, statut:st, ref:b.ref||'', bc:{...b, statut:st, cree}, maj}, ...autres]; }); };
+  const statutDe = bid => E.current.statuts[bid] || '';
+  return {liste, lu, lire, sauver, statutDe};
+}
+function BaStatut({s}){ const ok = s==='Confirmé';
+  return <span style={{fontSize:11.5,fontWeight:700,padding:'1px 8px',borderRadius:10,border:'1px solid '+(ok?'var(--success)':'var(--warning)'),color:ok?'var(--success)':'var(--warning)',marginLeft:6,whiteSpace:'nowrap'}}>{ok ? 'Confirmé' : 'En attente'}</span>; }
+
 // v236 : Assemblages — listes d'articles préfaites (La mémoire — Jobs › « Assemblages », sans prix).
 // Lignes = JSON [{code, desc, qte, unite}] ; une ligne sans code = article libre. Actif « non » = retiré (jamais effacé).
 const AS_ENTETE = ['Nom','Description','Lignes','Mis à jour','Actif','Catégorie','Phase'];   // v274 : + Catégorie, Phase
@@ -16721,7 +16757,7 @@ function ModelesOnglet({AS, MO, toast}){
     </div>)}
   </div>;
 }
-function bcVide(){ return {fournisseur:'Dubo', courriel:bcCourriel('Dubo'), ref:'', job:'', passage:null, employe:'', mode:'À aller chercher', pour:cvDay(new Date(Date.now()+864e5).toISOString()), lignes:[], libre:'', note:'', envoyes:[]}; }
+function bcVide(){ return {id:'', statut:'', fournisseur:'Dubo', courriel:bcCourriel('Dubo'), ref:'', job:'', passage:null, employe:'', mode:'À aller chercher', pour:cvDay(new Date(Date.now()+864e5).toISOString()), lignes:[], libre:'', note:'', envoyes:[]}; }
 
 // v334 : textes « à vérifier / à prendre à la shop » d'une liste calculée (les prises temporaires préfaites = une seule ligne)
 function textesAVerifier(lignes){
@@ -16835,6 +16871,7 @@ function CommandesView({cfg, toast, refreshKey}){
   const [commandes, enregistrerCommande] = useCommandes(cfg);
   const C = useCatalogue(cfg);
   const B = useBonsCommande(cfg);
+  const BA = useBonsAttente(cfg);   // v739
   const AS = useAssemblages(cfg);
   const MO = useModelesCommande(cfg);
   const V = useVariantes(cfg);
@@ -16856,6 +16893,36 @@ function CommandesView({cfg, toast, refreshKey}){
   // v326 : le bon en cours est gardé (on peut aller dans l'agenda et revenir) ; le passage est retrouvé par son id
   const [bc,setBc]=useState(()=>{ if(BC_PREFILL) return bcVide(); try{ const x = JSON.parse(localStorage.getItem('bc_brouillon')||'null'); return x && x.lignes ? {...bcVide(), ...x, passage:null} : bcVide(); }catch(e){ return bcVide(); } });
   useEffect(()=>{ try{ localStorage.setItem('bc_brouillon', JSON.stringify({...bc, passage:null, passageId: bc.passage ? bc.passage.e.id : (bc.passageId||'')})); }catch(e){} },[bc]);
+  // v739 : le bon ouvert est enregistré tout seul dans « Bons en attente » ; modifié après la confirmation = à reconfirmer
+  const bcRef = useRef(bc); bcRef.current = bc;
+  const BAref = useRef(BA); BAref.current = BA;
+  const aSauver = useRef(false);
+  const baSig = b => JSON.stringify([b.ref, b.job, b.fournisseur, b.courriel, b.employe, b.mode, b.pour, b.lignes, b.libre, b.note, b.verifier||[], b.passage ? b.passage.e.id : (b.passageId||'')]);
+  const baContenu = b => ({...b, passage:null, passageId: b.passage ? b.passage.e.id : (b.passageId||'')});
+  const baErr = e => toast && toast('Bon non enregistré : '+apiErrMsg(e));
+  useEffect(()=>{ if(!bc.id) return;
+    if(bc.statut==='Confirmé' && bc.sigConf && bc.sigConf!==baSig(bc)){ setBc(x=>({...x, statut:'En attente', sigConf:''})); return; }
+    aSauver.current = true;
+    const t = setTimeout(()=>{ aSauver.current = false; BAref.current.sauver(baContenu(bcRef.current)).catch(baErr); }, 1200);
+    return ()=>clearTimeout(t); },[bc]);
+  useEffect(()=>()=>{ if(aSauver.current && bcRef.current.id) BAref.current.sauver(baContenu(bcRef.current)).catch(()=>{}); },[]);
+  const nouveauBon = init => { if(aSauver.current && bcRef.current.id){ aSauver.current = false; BA.sauver(baContenu(bcRef.current)).catch(baErr); }
+    const b = {...bcVide(), ...(init||{}), id:'BA-'+Date.now().toString(36).toUpperCase(), statut:'En attente', sigConf:'', cree:baMaintenant(), envoyes:[]};
+    setBc(b); choisirOngletC('bon'); window.scrollTo(0,0);
+    BA.sauver(baContenu(b)).catch(baErr); return b; };
+  const ouvrirBon = x => { setBc({...bcVide(), ...(x.bc||{}), id:x.id, statut:x.statut, passage:null}); window.scrollTo(0,0); };
+  const fermerBon = () => { const b = bcRef.current; aSauver.current = false; if(b.id) BA.sauver(baContenu(b)).catch(baErr); setBc(bcVide()); };
+  const supprimerBon = b => { if(!b || !b.id) return; if(!window.confirm('Supprimer le bon « '+(b.ref||'sans référence')+' » ? Il ne sera pas envoyé.')) return;
+    if(bcRef.current.id===b.id){ aSauver.current = false; setBc(bcVide()); }
+    BA.sauver(baContenu(b), 'Supprimé').then(()=>toast && toast('Bon supprimé')).catch(baErr); };
+  const confirmer = () => { if(!bc.ref){ toast && toast('Entre la référence avant de confirmer'); return; }
+    setBc(x=>({...x, statut:'Confirmé', sigConf:baSig(x)})); toast && toast('Bon confirmé — tu peux l\'envoyer'); };
+  // Bon envoyé ou supprimé ailleurs (autre appareil) : on le ferme
+  useEffect(()=>{ if(bc.id && /^(Envoyé|Supprimé)$/.test(BA.statutDe(bc.id))) setBc(bcVide()); },[BA.liste]);
+  // Ancien brouillon (avant v739) : il devient un bon en attente
+  const migre = useRef(false);
+  useEffect(()=>{ if(migre.current || !BA.lu) return; migre.current = true;
+    if(!bc.id && ((bc.lignes||[]).some(l=>cvNum(l.qte)) || String(bc.libre||'').trim())) nouveauBon({...bc}); },[BA.lu]);
   const courrielDe = f => (K.map[f] && K.map[f].courriel) || bcCourriel(f);
   useEffect(()=>{ if(K.lu && K.map[bc.fournisseur] && K.map[bc.fournisseur].courriel && bc.courriel===bcCourriel(bc.fournisseur)) setBc(x=>({...x, courriel:K.map[x.fournisseur].courriel})); },[K.lu, K.map]);
   const [q,setQ]=useState('');
@@ -16869,27 +16936,29 @@ function CommandesView({cfg, toast, refreshKey}){
     .filter((x,i,L)=>!L.slice(0,i).some(y=>y.j===x.j && (y.e.phase||'')===(x.e.phase||'') && Math.abs(new Date(y.e.day)-new Date(x.e.day))<=3*864e5))
     .sort((a,b)=>a.e.day.localeCompare(b.e.day)),[clients, commandes, today, fin]);
   const refDe = x => bcRefTitre(x.e) || [x.c.code!=='PART'?x.c.code:'', x.e.phase||'', x.j.name, x.j.po||''].filter(Boolean).join(' ').toUpperCase();
-  const choisirPassage = x => { choisirOngletC('bon'); setBc(b=>({...b, ref:refDe(x), job:(x.c.code!=='PART'?x.c.code+' ':'')+x.j.name, passage:x, employe:(x.e.crew||[])[0]||b.employe, pour:x.e.day>today ? cvDay(new Date(new Date(x.e.day+'T12:00:00').getTime()-864e5).toISOString()) : today })); window.scrollTo(0,0); };
+  const patchPassage = (x, b) => ({ref:refDe(x), job:(x.c.code!=='PART'?x.c.code+' ':'')+x.j.name, passage:x, passageId:x.e.id, employe:(x.e.crew||[])[0]||b.employe, pour:x.e.day>today ? cvDay(new Date(new Date(x.e.day+'T12:00:00').getTime()-864e5).toISOString()) : today});
+  // v739 : « Commander » (agenda, À commander) crée un nouveau bon en attente ; dans un bon ouvert, on change seulement son passage
+  const choisirPassage = (x, nouveau) => { if(nouveau || !bcRef.current.id){ nouveauBon(patchPassage(x, bcVide())); return; } choisirOngletC('bon'); setBc(b=>({...b, ...patchPassage(x, b)})); window.scrollTo(0,0); };
   const choisirDest = d => setBc(b=>({...b, ref:CV_DEST_REF[d]||d.toUpperCase(), job:d, passage:null, passageId:''}));
   // v587 : commande pour un employé (ses jobines) — référence « PERSO <PRÉNOM> » + une description; la facture du fournisseur s'associe toute seule à sa banque
   const choisirEmp = n => { const pr = x => cvNorm(String(x||'').split(/\s+/)[0]), qui = employes.find(x=>pr(x)===pr(n)) || n;   // v589 : c'est lui qui va le chercher
     setBc(b=>({...b, ref:'PERSO '+n.toUpperCase()+(b.descEmp ? ' '+String(b.descEmp).toUpperCase() : ''), job:'Employé — '+n, passage:null, passageId:'', empPerso:n, employe:qui})); };
   const choisirEv = e => setBc(b=>({...b, ref:bcRefTitre(e), job:e.title||'', passage:null, passageId:'', empPerso:''}));
   // v304 : arrivé d'une soumission / d'un ordre de travail (« Matériel à commander ») : le bon est rempli avec ses articles
-  useEffect(()=>{ const p = BC_PREFILL; if(!p || !p.lignes) return; BC_PREFILL = null; choisirOngletC('bon');
-    setBc(b=>({...b, ref:p.ref||b.ref, job:p.job||b.job, passage:null, verifier:p.verifier||[], lignes:p.lignes.map(l=>({code:l.code, desc:l.desc, unite:l.unite, qte:l.qte, f:bcFournCode(l.code)||b.fournisseur, format:''}))}));
+  useEffect(()=>{ const p = BC_PREFILL; if(!p || !p.lignes) return; BC_PREFILL = null;
+    nouveauBon({ref:p.ref||'', job:p.job||'', passage:null, verifier:p.verifier||[], lignes:p.lignes.map(l=>({code:l.code, desc:l.desc, unite:l.unite, qte:l.qte, f:bcFournCode(l.code)||'Dubo', format:''}))});
     toast && toast(p.lignes.length+' article'+(p.lignes.length>1?'s':'')+' dans le bon — choisis le fournisseur et vérifie'); },[]);
   // Arrivé du Tableau de bord avec un passage : on le retrouve dans l'agenda et on remplit le bon.
   useEffect(()=>{ const p = BC_PREFILL; if(!p || p.lignes || !Object.keys(clients).length) return;
     for(const c of Object.values(clients)) for(const j of c.jobs) for(const e of j.events)
-      if(p.id ? e.id===p.id : (e.day===p.day && e.title===p.title)){ BC_PREFILL = null; choisirPassage({c, j, e, cmd:cvCmd(commandes, j, e)}); return; }
+      if(p.id ? e.id===p.id : (e.day===p.day && e.title===p.title)){ BC_PREFILL = null; choisirPassage({c, j, e, cmd:cvCmd(commandes, j, e)}, true); return; }
     if(!loading){ BC_PREFILL = null; toast && toast('Passage introuvable dans l\'agenda — choisis-le dans la liste'); }
   },[clients, loading]);
   useEffect(()=>{ if(!bc.passageId || bc.passage || !Object.keys(clients).length) return;
     for(const c of Object.values(clients)) for(const j of c.jobs) for(const e of j.events)
       if(e.id===bc.passageId){ setBc(b=>({...b, passage:{c, j, e, cmd:cvCmd(commandes, j, e)}})); return; }
     if(!loading) setBc(b=>({...b, passageId:''}));
-  },[clients, loading]);
+  },[clients, loading, bc.passageId]);
   // v330 : liste d'un assemblage calculé (entrée électrique, borne) → dans le bon (mêmes codes = quantités additionnées)
   const [calcBon,setCalcBon]=useState('');
   const ajouterCalc = (lignes, ref, verif) => {
@@ -16988,6 +17057,7 @@ function CommandesView({cfg, toast, refreshKey}){
     const articles = texteArticles(f), courriel = courrielF(f);
     if(!articles){ toast && toast('Rien à commander chez '+f); return; }
     if(!courriel){ toast && toast('Entre le courriel de '+f); return; }
+    if(bc.id && bc.statut!=='Confirmé'){ toast && toast('Confirme le bon avant de l\'envoyer'); return; }
     setOccupe(true);
     try{
       bcRetenirCourriel(f, courriel);
@@ -17012,8 +17082,8 @@ function CommandesView({cfg, toast, refreshKey}){
       toast && toast(numero+' prêt dans Gmail'+(x?' · passage marqué ✅ Placée':'')+(restent.length ? ' — reste à envoyer chez '+restent.join(', ') : ''));
       marquerPassee({bons:[...(passee && passee.ref===bc.ref ? passee.bons : []), numero+' chez '+f], ref:bc.ref, job:bc.job, passage: x ? x.e.day+' '+(x.e.phase||'') : '', mode:bc.mode, pour:pourTxt, employe:bc.employe, restent, quand:new Date().toLocaleString('fr-CA',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})});
       window.scrollTo(0,0);
-      if(restent.length) setBc(b=>({...b, lignes:b.lignes.filter(l=>(l.f||b.fournisseur)!==f), libre: f===b.fournisseur ? '' : b.libre, envoyes}));
-      else setBc({...bcVide(), fournisseur:bc.fournisseur, courriel:bc.courriel});
+      if(restent.length) setBc(b=>{ const nb = {...b, lignes:b.lignes.filter(l=>(l.f||b.fournisseur)!==f), libre: f===b.fournisseur ? '' : b.libre, envoyes}; return {...nb, sigConf: nb.statut==='Confirmé' ? baSig(nb) : ''}; });
+      else { if(bc.id){ aSauver.current = false; BA.sauver(baContenu({...bc, envoyes}), 'Envoyé').catch(baErr); } setBc(bcVide()); }
     }catch(e){ toast && toast('Erreur : '+apiErrMsg(e)); }
     setOccupe(false);
   };
@@ -17033,14 +17103,14 @@ function CommandesView({cfg, toast, refreshKey}){
           <div className="muted" style={{fontSize:12,marginTop:4}}>Le courriel s'est ouvert dans Gmail : vérifie qu'il est bien parti (bouton Envoyer de Gmail).</div></div>
         <button className="btn btn-sm" onClick={()=>marquerPassee(null)}>OK</button></div></div>}
     <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:12,paddingBottom:10,borderBottom:'1px solid var(--border)'}}>
-      {[['bon','Bon de commande'],['rapide','Assemblage rapide'],['assemblages','Assemblages'],['modeles','Modèles'],['acommander','À commander'+(nbAFaire?' · '+nbAFaire:'')]].map(([k,l])=><button key={k} className={'btn'+(ongletC===k?' btn-p':'')} onClick={()=>choisirOngletC(k)}>{l}</button>)}
+      {[['bon','Bon de commande'+(BA.liste.length?' · '+BA.liste.length+' en attente':'')],['rapide','Assemblage rapide'],['assemblages','Assemblages'],['modeles','Modèles'],['acommander','À commander'+(nbAFaire?' · '+nbAFaire:'')]].map(([k,l])=><button key={k} className={'btn'+(ongletC===k?' btn-p':'')} onClick={()=>choisirOngletC(k)}>{l}</button>)}
     </div>
 
     {ongletC==='rapide' && <AssemblageRapide onAjouter={ajouterCalc}/>}
     {ongletC==='assemblages' && <AssemblagesOnglet C={C} AS={AS} toast={toast} V={V}/>}
     {ongletC==='modeles' && <ModelesOnglet AS={AS} MO={MO} toast={toast}/>}
     {ongletC==='acommander' && <>
-    <CmdSemaines aVenir={aVenir} loading={loading} today={today} onCommander={choisirPassage}/>
+    <CmdSemaines aVenir={aVenir} loading={loading} today={today} onCommander={x=>choisirPassage(x, true)}/>
 
     <CmdFournisseurs cfg={cfg} refreshKey={refreshKey} clients={clients} commandes={commandes} enregistrerCommande={enregistrerCommande} toast={toast}/>
 
@@ -17060,8 +17130,30 @@ function CommandesView({cfg, toast, refreshKey}){
     </div>}
     </>}
 
-    {ongletC==='bon' && <>
-    <div className="muted" style={{fontSize:12,marginBottom:10}}>Prépare une commande pour un passage qui s'en vient, ou pour l'entrepôt / un camion. Gmail s'ouvre avec la commande prête (un courriel par fournisseur) ; le passage passe à ✅ Placée dans l'agenda. Aucun prix n'est envoyé.</div>
+    {ongletC==='bon' && !bc.id && <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:6}}>
+        <div style={{fontWeight:700,fontSize:15}}>Bons en attente {BA.liste.length>0 && <span className="muted" style={{fontWeight:400}}>· {BA.liste.length}</span>}</div>
+        <button className="btn btn-p" onClick={()=>nouveauBon({})}>+ Créer un bon de commande</button></div>
+      <div className="muted" style={{fontSize:12,marginBottom:10}}>Un bon est enregistré dès qu'on le crée et reste ici tant qu'il n'est pas envoyé. Ouvre-le pour le compléter, confirme-le, puis envoie-le au fournisseur (un courriel par fournisseur, aucun prix).</div>
+      {!BA.lu ? <div className="muted" style={{fontSize:13}}>Chargement…</div>
+        : !BA.liste.length ? <div className="card muted" style={{fontSize:13}}>Aucun bon en attente.</div>
+        : BA.liste.map(x=>{ const b = x.bc||{}, ls = (b.lignes||[]).filter(l=>cvNum(l.qte)), fs = [...new Set(ls.map(l=>l.f||b.fournisseur||'Dubo'))];
+          return <div key={x.id} className="card" style={{marginBottom:8,cursor:'pointer',borderLeft:'4px solid '+(x.statut==='Confirmé'?'var(--success)':'var(--warning)')}} onClick={()=>ouvrirBon(x)}>
+            <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+              <div style={{flex:'1 1 280px'}}><b>{b.ref||'(sans référence)'}</b><BaStatut s={x.statut}/>
+                <div className="muted" style={{fontSize:12.5,marginTop:2}}>{[b.job && cvNorm(b.job)!==cvNorm(b.ref) ? b.job : '', ls.length+' article'+(ls.length>1?'s':''), (fs.length ? fs : [b.fournisseur||'Dubo']).join(' + '), (b.mode==='Livraison' ? 'livraison le ' : 'pour le ')+cvFmtDay(b.pour)+(b.employe && b.mode!=='Livraison' ? ' par '+b.employe : ''), 'créé le '+x.cree].filter(Boolean).join(' · ')}</div></div>
+              <span style={{display:'flex',gap:6}} onClick={e=>e.stopPropagation()}>
+                <button className="btn btn-sm btn-p" onClick={()=>ouvrirBon(x)}>Ouvrir</button>
+                <button className="btn btn-sm" onClick={()=>supprimerBon({...b, id:x.id})}>Supprimer</button></span>
+            </div></div>; })}
+    </div>}
+    {ongletC==='bon' && bc.id && <>
+    <div className="card" style={{marginBottom:10,display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',borderColor:bc.statut==='Confirmé'?'var(--success)':'var(--warning)'}}>
+      <span style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+        <button className="btn btn-sm" onClick={fermerBon}>← Bons en attente</button>
+        <b>{bc.ref || 'Nouveau bon'}</b><BaStatut s={bc.statut}/></span>
+      <span className="muted" style={{fontSize:12}}>Enregistré automatiquement · {bc.statut==='Confirmé' ? 'prêt à envoyer' : 'à confirmer avant l\'envoi'}</span>
+    </div>
     <div className="card" style={{marginBottom:10}}>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:8}}>
         <b style={{fontSize:13}}>Fournisseur par défaut :</b>
@@ -17152,8 +17244,10 @@ function CommandesView({cfg, toast, refreshKey}){
             <button className="btn btn-sm" disabled={asOcc || !asNom.trim()} onClick={()=>sauverAssemblage(null, asNom)}>{asOcc?'…':'💾'}</button></>}
         </span>
         <span style={{display:'flex',gap:6,flexWrap:'wrap'}}>
-          <button className="btn btn-sm" onClick={()=>setBc({...bcVide(), fournisseur:bc.fournisseur, courriel:bc.courriel})}>Effacer</button>
-          {(fournsBon.length ? fournsBon : [bc.fournisseur]).map(f=><button key={f} className="btn btn-sm btn-p" disabled={occupe || !bc.ref || !fournsBon.includes(f)} onClick={()=>envoyer(f)}>{occupe?'…':'📧 Envoyer à '+f+(fournsBon.length>1 ? ' ('+(lignesF(f).length+libresF(f).length)+')' : '')}</button>)}
+          <button className="btn btn-sm" onClick={()=>supprimerBon(bc)}>Supprimer le bon</button>
+          {bc.statut!=='Confirmé' ? <button className="btn btn-sm btn-p" disabled={!bc.ref || !fournsBon.length} onClick={confirmer} title="Une fois confirmé, le bon peut être envoyé">Confirmer le bon</button>
+            : <button className="btn btn-sm" onClick={()=>setBc(x=>({...x, statut:'En attente', sigConf:''}))}>Remettre en attente</button>}
+          {(fournsBon.length ? fournsBon : [bc.fournisseur]).map(f=><button key={f} className={'btn btn-sm'+(bc.statut==='Confirmé'?' btn-p':'')} disabled={occupe || !bc.ref || !fournsBon.includes(f) || bc.statut!=='Confirmé'} onClick={()=>envoyer(f)}>{occupe?'…':'📧 Envoyer à '+f+(fournsBon.length>1 ? ' ('+(lignesF(f).length+libresF(f).length)+')' : '')}</button>)}
         </span>
       </div>
       {fournsBon.length>1 && <div className="muted" style={{fontSize:11.5,marginTop:4,textAlign:'right'}}>Deux fournisseurs : un courriel chacun. Ce qui est envoyé sort du bon.</div>}
