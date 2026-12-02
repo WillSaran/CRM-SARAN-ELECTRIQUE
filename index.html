@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v733';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v734';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -7337,6 +7337,15 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
   const basculerGrand = ()=>setGrandPanneau(v=>{ memo('agenda_grand_panneau', !v); return !v; });
   const [chercheAtt,setChercheAtt]=useState('');
   const panneauDragRef = useRef(null);
+  // v734 : en glissant une job près du haut ou du bas de l'écran, la page défile toute seule
+  useEffect(()=>{ let vy = 0, raf = 0;
+    const boucle = () => { if(!vy){ raf = 0; return; } window.scrollBy(0, vy); raf = requestAnimationFrame(boucle); };
+    const sur = e => { if(!panneauDragRef.current){ vy = 0; return; } const h = window.innerHeight, y = e.clientY, zone = 90;
+      vy = y < zone + 60 ? -Math.ceil((zone + 60 - y)/6) : y > h - zone ? Math.ceil((y - (h - zone))/6) : 0;
+      if(vy && !raf) raf = requestAnimationFrame(boucle); };
+    const fin = () => { vy = 0; };
+    document.addEventListener('dragover', sur); document.addEventListener('dragend', fin); document.addEventListener('drop', fin);
+    return ()=>{ document.removeEventListener('dragover', sur); document.removeEventListener('dragend', fin); document.removeEventListener('drop', fin); cancelAnimationFrame(raf); }; },[]);
   const [maintenant,setMaintenant]=useState(()=>new Date());
   useEffect(()=>{ const t = setInterval(()=>setMaintenant(new Date()), 60000); return ()=>clearInterval(t); },[]);
   const dayColRefs = useRef([]);
@@ -7659,6 +7668,17 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
       appliquerOuCeduler({ev:src, allDay:false, debut:d7, fin:f}); return; }
     appliquerOuCeduler({ev:src, allDay:false, debut, fin:new Date(debut.getTime()+dureeDe(src, debut))});
   }
+  // v734 : vue Semaine — lâcher une job sur la ligne d'un employé change aussi l'employé (couleur / libellé dans Google)
+  async function dropSemaine(ev, d, k){
+    const src = panneauDragRef.current; if(!src) return;
+    const versGars = CREW_COLORS[k] && couloirDe(src)!==k && src.calendarId===CREW_CAL;
+    dropMois(ev, d);
+    if(!versGars) return;
+    setEvents(l=>l.map(x=>x.id===src.id && x.calendarId===src.calendarId ? {...x, colorId:k, couleurId:k} : x));
+    try{ await attitrerCouleur(src.calendarId, src.id, k, src.eventLabelId); toast('Attitrée à '+equipeNom(k)+'.', 'ok'); }
+    catch(e){ toast('Erreur (employé) : '+apiErrMsg(e), 'err'); }
+    setReloadKey(x=>x+1);
+  }
   function dropMois(ev, d){
     const src = panneauDragRef.current; if(!src) return; ev.preventDefault(); ev.stopPropagation(); panneauDragRef.current = null;
     if(src.allDay){ appliquerOuCeduler({ev:src, allDay:true, date:localDateStr(d)}); return; }
@@ -7930,7 +7950,7 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
       const jours = days.filter(d=>!ferme(d));
       // v733 : jobs de The Crew pas encore attitrées (couleur par défaut) = leur propre ligne « À attitrer », journée complète comprise
       const propreS = (e, k) => k==='attitrer' ? agendaGroupe(e)==='autre' && !cachees.includes('autre') : k==='autres' ? propre(e, 'autres') && agendaGroupe(e)!=='autre' : propre(e, k);
-      const cols = (()=>{ const l = EQUIPES_ORDRE.filter(k=>CREW_COLORS[k] && !cachees.includes(k)); if(evVisibles.some(e=>propreS(e, 'attitrer'))) l.push('attitrer'); if(evVisibles.some(e=>!e.allDay && propreS(e, 'autres'))) l.push('autres'); return l; })();
+      const cols = (()=>{ const l = EQUIPES_ORDRE.filter(k=>CREW_COLORS[k] && !cachees.includes(k)); if(evVisibles.some(e=>propreS(e, 'attitrer'))) l.unshift('attitrer'); /* v734 : en haut */ if(evVisibles.some(e=>!e.allDay && propreS(e, 'autres'))) l.push('autres'); return l; })();
       const heure = e => e.allDay ? 'Journée' : new Date(e.start).toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'});
       const carte = (e, aide, k) => <div key={e.id+(aide ? '-avec-'+k : '')} onClick={ev=>{ ev.stopPropagation(); setEditEvent(e); }}
         draggable={isDesktop && !aide} onDragStart={ev=>{ ev.stopPropagation(); panneauDragRef.current = e; dragGrilleRef.current = true; ev.dataTransfer.effectAllowed = 'move'; try{ ev.dataTransfer.setData('text/plain', e.id); }catch(x){} }} onDragEnd={()=>{ panneauDragRef.current = null; }}
@@ -7953,7 +7973,7 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
           {cols.map(k=><React.Fragment key={k}>
             <div style={{position:'sticky',left:0,zIndex:1,padding:'8px',borderTop:'1px solid var(--border)',fontWeight:800,fontSize:13.5,display:'flex',alignItems:'center',background:coulCol(k),color:texteSur(coulCol(k))}}>{nomCol(k)}</div>
             {jours.map(d=>{ const dStr = localDateStr(d), auj = dStr===todayStr, L = trier([...allDayForDay(dStr), ...eventsForDay(dStr)].filter(e=>propreS(e, k) || estAvec(e, k)));
-              return <div key={k+dStr} onDragOver={sur} onDrop={ev=>dropMois(ev, d)} onClick={()=>{ if(data) openNewJob(dStr, '07:00'); }} title={data ? 'Cliquer dans le vide pour créer une job' : ''}
+              return <div key={k+dStr} onDragOver={sur} onDrop={ev=>dropSemaine(ev, d, k)} onClick={()=>{ if(data) openNewJob(dStr, '07:00'); }} title={data ? 'Cliquer dans le vide pour créer une job' : ''}
                 style={{padding:5,borderTop:'1px solid var(--border)',borderLeft:'1px solid var(--border)',minHeight:58,background:auj?'rgba(var(--accent-rgb),.06)':undefined,cursor:data?'copy':'default'}}>
                 {L.map(e=>carte(e, estAvec(e, k), k))}</div>; })}
           </React.Fragment>)}
