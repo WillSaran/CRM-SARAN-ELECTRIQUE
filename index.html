@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v736';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v737';   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -6864,8 +6864,9 @@ function EditEventModal({cfg, event, job, onClose, onSaved, toast}){
   const [lieu,setLieu]=useState(event.location||'');
   const [desc,setDesc]=useState(event.description||'');
   const [date,setDate]=useState(localDateStr(startDt));
-  const [heureDebut,setHeureDebut]=useState(String(startDt.getHours()).padStart(2,'0')+':'+String(startDt.getMinutes()).padStart(2,'0'));
-  const [heureFin,setHeureFin]=useState(String(endDt.getHours()).padStart(2,'0')+':'+String(endDt.getMinutes()).padStart(2,'0'));
+  const [heureDebut,setHeureDebut]=useState(event.allDay ? '07:00' : String(startDt.getHours()).padStart(2,'0')+':'+String(startDt.getMinutes()).padStart(2,'0'));   // v737 : toute la journée → 7 h à 9 h si on lui donne des heures
+  const [heureFin,setHeureFin]=useState(event.allDay ? '09:00' : String(endDt.getHours()).padStart(2,'0')+':'+String(endDt.getMinutes()).padStart(2,'0'));
+  const [journee,setJournee]=useState(!!event.allDay);
   const [attachments,setAttachments]=useState(event.attachments||[]);
   const [couleur,setCouleur]=useState(event.colorId||'');          // v267 : équipe = couleur de l'événement
   const [agenda,setAgenda]=useState(event.calendarId);              // v267 : The Crew ↔ En attente
@@ -6907,7 +6908,8 @@ function EditEventModal({cfg, event, job, onClose, onSaved, toast}){
   // heures/jour actuellement affichés (utile si on vient de les changer avant
   // de dupliquer).
   function buildTimeFields(){
-    if(event.allDay){
+    if(journee && !event.allDay){ const endD = new Date(date+'T00:00:00'); endD.setDate(endD.getDate()+1); return { start:{date, dateTime:null, timeZone:null}, end:{date:localDateStr(endD), dateTime:null, timeZone:null} }; }
+    if(journee){
       // Les événements "toute la journée" utilisent des dates (pas dateTime), et
       // la date de fin est EXCLUSIVE — on préserve la durée d'origine (nb de jours)
       // en la réappliquant à partir de la nouvelle date choisie.
@@ -6918,8 +6920,8 @@ function EditEventModal({cfg, event, job, onClose, onSaved, toast}){
       return { start:{date}, end:{date: localDateStr(endD)} };
     }
     return {
-      start:{dateTime: date+'T'+heureDebut+':00', timeZone:'America/Toronto'},
-      end:{dateTime: date+'T'+heureFin+':00', timeZone:'America/Toronto'}
+      start:{dateTime: date+'T'+heureDebut+':00', timeZone:'America/Toronto', date:null},
+      end:{dateTime: date+'T'+heureFin+':00', timeZone:'America/Toronto', date:null}
     };
   }
 
@@ -6943,7 +6945,7 @@ function EditEventModal({cfg, event, job, onClose, onSaved, toast}){
   async function handleDuplicate(){
     setBusy(true);
     try{
-      const fields = { summary: titre, location: lieu, description: desc, attachments: attachments.map(pj), ...buildTimeFields(), ...(couleur ? {colorId:couleur} : {}) };
+      const fields = { summary: titre, location: lieu, description: desc, attachments: attachments.map(pj), ...JSON.parse(JSON.stringify(buildTimeFields(), (k,v)=>v===null ? undefined : v)), ...(couleur ? {colorId:couleur} : {}) };
       await insertCalendarEvent(deplacable ? agenda : event.calendarId, fields);
       toast('Événement dupliqué.','ok');
       onSaved(); onClose();
@@ -7017,10 +7019,11 @@ function EditEventModal({cfg, event, job, onClose, onSaved, toast}){
         <a className="btn btn-sm" href={'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+encodeURIComponent(SHOP_ADRESSE)+'&destination='+encodeURIComponent(lieu.trim())} target="_blank" rel="noopener" style={{textDecoration:'none'}} title={'Départ : '+SHOP_ADRESSE}>Itinéraire depuis la shop ↗</a>
       </div>}</div>
     <div className="field"><label>Date</label><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></div>
-    {!event.allDay ? <div className="row2">
+    <label style={{display:'flex',gap:6,alignItems:'center',fontSize:13,margin:'-4px 0 8px'}}><input type="checkbox" checked={journee} onChange={e=>setJournee(e.target.checked)} style={{width:'auto'}}/> Toute la journée</label>
+    {!journee ? <div className="row2">
       <div className="field"><label>Début</label><input type="time" value={heureDebut} onChange={e=>{ const v = e.target.value; setHeureDebut(v); setHeureFin(f=>finApres(v, f)); }}/></div>
       <div className="field"><label>Fin</label><input type="time" value={heureFin} onChange={e=>setHeureFin(e.target.value)}/></div>
-    </div> : <div className="muted" style={{fontSize:12,marginBottom:10}}>Événement "toute la journée" — seule la date peut être changée ici (déplace l'événement, sans changer sa durée).</div>}
+    </div> : <div className="muted" style={{fontSize:12,marginBottom:10}}>Toute la journée — décoche pour lui donner des heures.</div>}
 
     <div className="field">
       <label>Pièces jointes (Google Drive)</label>
@@ -7632,7 +7635,7 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
   // v736 : une job lâchée sur la place d'une autre prend son heure de départ ; les jobs suivantes du même gars sont poussées après (durées gardées)
   async function placerEtPousser(src, liste, debutSrc){
     const autres = liste.filter(e=>!(e.id===src.id && e.calendarId===src.calendarId) && !e.allDay).sort((a,b)=>String(a.start).localeCompare(String(b.start)));
-    const durSrc = dureeDe(src, debutSrc);
+    const durSrc = src.allDay ? 2*3600000 : dureeDe(src, debutSrc);   // v737 : une job « toute la journée » placée parmi les autres = 2 h
     const ordre = [...autres.filter(e=>new Date(e.start) < debutSrc), {...src, start:debutSrc.toISOString(), end:new Date(debutSrc.getTime()+durSrc).toISOString(), allDay:false, __src:true}, ...autres.filter(e=>new Date(e.start) >= debutSrc)];
     let fin = null, nb = 0;
     for(const e of ordre){
@@ -7652,12 +7655,13 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
     const src = panneauDragRef.current; if(!src) return; ev.preventDefault(); ev.stopPropagation(); panneauDragRef.current = null;
     if(src.id===cible.id && src.calendarId===cible.calendarId) return;
     const jour = cible.allDay ? String(cible.start).slice(0,10) : localDateStr(new Date(cible.start));
-    if(cible.allDay || src.calendarId===EN_ATTENTE_CAL){ const d = new Date(jour+'T12:00:00'); if(CREW_COLORS[k]) return dropSemaine({preventDefault(){}, stopPropagation(){}}, d, k, src); return dropMois({preventDefault(){}, stopPropagation(){}}, d, src); }
+    if(src.calendarId===EN_ATTENTE_CAL){ const d = new Date(jour+'T12:00:00'); if(CREW_COLORS[k]) return dropSemaine({preventDefault(){}, stopPropagation(){}}, d, k, src); return dropMois({preventDefault(){}, stopPropagation(){}}, d, src); }
     try{
       if(CREW_COLORS[k] && couloirDe(src)!==k && src.calendarId===CREW_CAL){ setEvents(l=>l.map(x=>x.id===src.id && x.calendarId===src.calendarId ? {...x, colorId:k, couleurId:k} : x)); await attitrerCouleur(src.calendarId, src.id, k, src.eventLabelId); }
       const lane = events.filter(e=>!e.allDay && e.calendarId===CREW_CAL && localDateStr(new Date(e.start))===jour && (k==='attitrer' ? agendaGroupe(e)==='autre' : couloirDe(e)===k));
-      const n = await placerEtPousser(src, lane, new Date(cible.start));
-      toast('« '+(src.title||'Job')+' » placée à '+new Date(cible.start).toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'})+(n>1 ? ' — les suivantes sont poussées après.' : '.'), 'ok');
+      const debutC = cible.allDay ? new Date(jour+'T07:00:00') : new Date(cible.start);   // v737 : lâchée sur une job « toute la journée » = 7 h
+      const n = await placerEtPousser(src, lane, debutC);
+      toast('« '+(src.title||'Job')+' » placée à '+debutC.toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'})+(n>1 ? ' — les suivantes sont poussées après.' : '.'), 'ok');
     }catch(e){ toast('Erreur: '+apiErrMsg(e),'err'); }
     setReloadKey(x=>x+1);
   }
