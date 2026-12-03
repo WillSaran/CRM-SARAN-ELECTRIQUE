@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v742';   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v743';   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -12546,11 +12546,16 @@ function docBorne(d, calc){ const L = (d.lignes||[]).filter(l=>DOC_BORNE_RE.test
 function docAParts(d, calc){ const out = [], B = docBorne(d, calc); if(B.prix>0) out.push({titre:'Borne de recharge — '+B.nom, prix:B.prix, borne:true});
   const g = {}; (d.lignes||[]).forEach(l=>{ const t = String(l.apart||'').trim(); if(!t || !cvNum(l.qte)) return; g[t] = (g[t]||0) + calc.px(l.code,l)*(cvNum(l.qte)||0); });
   Object.entries(g).forEach(([titre,prix])=>{ if(prix>0) out.push({titre, prix:Math.round(prix*100)/100}); });
-  return out; }
+  // v742 : prix d'un bloc changé à la main à l'étape 5 (d.aparts = {titre: prix}) — c'est lui qui est imprimé et compté
+  const ov = d.aparts || {};
+  return out.map(x=>{ const v = cvNum(ov[x.titre]); return (v!=null && String(ov[x.titre]).trim()!=='') ? {...x, prixLignes:x.prix, prix:v, manuel:true} : {...x, prixLignes:x.prix}; }); }
 function docCalcul(d, prixDe){
   const h1 = d.jours.reduce((t,j)=>t+(cvNum(j.sa01)||0),0), h2 = d.jours.reduce((t,j)=>t+(cvNum(j.sa02)||0),0);
   const px = (code, l) => l && l.prix!=='' && l.prix!=null ? (cvNum(l.prix)||0) : (prixDe(code, l && l.unite)||0);
-  const mat = d.lignes.reduce((t,l)=>t+px(l.code,l)*(cvNum(l.qte)||0),0);
+  let mat = d.lignes.reduce((t,l)=>t+px(l.code,l)*(cvNum(l.qte)||0),0);
+  // v742 : un bloc « à part » (cordon, borne) dont le prix a été changé à la main (d.aparts) remplace la somme de ses lignes
+  const ov = d.aparts || {}; if(Object.keys(ov).length){ const g = {}; d.lignes.forEach(l=>{ const t = String(l.apart||'').trim(); if(t && cvNum(l.qte)) g[t] = (g[t]||0) + px(l.code,l)*(cvNum(l.qte)||0); });
+    Object.entries(g).forEach(([t,p])=>{ const v = cvNum(ov[t]); if(v!=null && String(ov[t]).trim()!=='') mat += v-p; }); }
   const mo = h1*(prixDe('SA01')||0) + h2*(prixDe('SA02')||0);
   const depl = d.depl ? (prixDe('DEPL')||0) : 0, quin = d.quin ? (prixDe('QUIN')||0) : 0;
   const st = cvNum(d.forfait)!=null && d.forfait!=='' ? cvNum(d.forfait) : mat+mo+depl+quin;
@@ -13808,7 +13813,7 @@ function CalculRapide({C, d, setD, toast, onRempli, avant, apres}){
   const matH = lignesPx.reduce((a,l)=>a+(pxL(l)||0)*(cvNum(l.qte)||0),0);
   const moH = H*(C.prixDe('SA01')||0) + (gars===2 ? H*(C.prixDe('SA02')||0) : 0);
   const dqH = (C.prixDe('DEPL')||0) + (C.prixDe('QUIN')||0);
-  const borneH = lignesPx.filter(l=>DOC_BORNE_RE.test(String(l.code||''))).reduce((a,l)=>a+(pxL(l)||0)*(cvNum(l.qte)||0),0);   // v394 : pas de buffer sur la borne
+  const borneH = lignesPx.filter(l=>DOC_BORNE_RE.test(String(l.code||'')) || String(l.apart||'').trim()).reduce((a,l)=>a+(pxL(l)||0)*(cvNum(l.qte)||0),0);   // v394 : pas de buffer sur la borne · v742 : ni sur les blocs « à part » (cordon)
   const baseH = matH+moH+dqH, bufPct = String(buffer).trim()!=='' ? (cvNum(buffer)||0) : bufferAuto(baseH-borneH, C.bufferPol), bufH = (baseH-borneH)*(bufPct/100), totalH = arr5(baseH+bufH);
   // v676 : « + Ajouter à la soumission » — met plusieurs assemblages ensemble dans la même soumission (chacun garde son titre dans les travaux ;
   //  matériel additionné, heures additionnées, prix additionné sans compter le déplacement une 2e fois)
@@ -13868,7 +13873,7 @@ function CalculRapide({C, d, setD, toast, onRempli, avant, apres}){
           <span>Main-d'œuvre <span className="muted">({H} h × {gars} gars)</span></span><b style={{textAlign:'right'}}>{cvMoney(moH)}</b>
           <span>Déplacement et quincaillerie</span><b style={{textAlign:'right'}}>{cvMoney(dqH)}</b>
           <span style={{borderTop:'1px solid var(--border2)',paddingTop:2}}>Sous-total</span><b style={{textAlign:'right',borderTop:'1px solid var(--border2)',paddingTop:2}}>{cvMoney(baseH)}</b>
-          <span>Buffer {bufPct} %{borneH>0 ? <span className="muted" style={{fontSize:12}}> (pas sur la borne)</span> : null}</span><b style={{textAlign:'right'}}>{cvMoney(bufH)}</b>
+          <span>Buffer {bufPct} %{borneH>0 ? <span className="muted" style={{fontSize:12}}> (pas sur la borne / le cordon)</span> : null}</span><b style={{textAlign:'right'}}>{cvMoney(bufH)}</b>
           <span style={{fontSize:15}}>Prix calculé <span className="muted" style={{fontSize:12}}>avant taxes</span></span><b style={{textAlign:'right',fontSize:15}}>{cvMoney(totalH)}</b>
           <span style={{fontSize:15}}>Ton prix <span className="muted" style={{fontSize:12}}>(vide = le prix calculé)</span></span><span style={{textAlign:'right'}}><input value={monPrix} onChange={e=>setMonPrix(e.target.value)} inputMode="decimal" placeholder={String(totalH)} style={{width:90,textAlign:'right',fontWeight:700}}/> $</span>
         </div>
@@ -15922,7 +15927,7 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
     </div>}
     {wiz && <div className="defile-x" style={{display:'flex',gap:4,alignItems:'center',marginBottom:10,overflowX:'auto',paddingBottom:2}}>
       {ETAPES.filter(([n])=>n!==3).map(([n,l],i)=><React.Fragment key={n}>{i>0 && <span className="muted" style={{fontSize:11}}>›</span>}
-        <button className={'btn btn-sm'+(etape===n?' btn-p':'')} style={{whiteSpace:'nowrap',flexShrink:0}} onClick={()=>setEtape(n)}>{n===3 ? '3. Plans 🏠' : n===2 ? '2. Type, plans et photos' : n+'. '+l}</button></React.Fragment>)}
+        <button className={'btn btn-sm'+(etape===n?' btn-p':'')} style={{whiteSpace:'nowrap',flexShrink:0}} onClick={()=>setEtape(n)}>{(i+1)+'. '+(n===2 ? 'Type, plans et photos' : l)}</button></React.Fragment>)}
       <button className="btn btn-sm" style={{marginLeft:'auto',flexShrink:0}} disabled={!!occupe} onClick={enregistrer} title="Enregistrer la soumission (sans changer de page)">{occupe==='save' ? '…' : '💾'}</button>
     </div>}
 
@@ -16072,8 +16077,10 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
 
     {prix && d.type==='Soumission' && vue(5) && (()=>{   // v394 : prix « heures + matériel » en direct, sous le matériel (ajoute des articles → le buffer et le prix suivent)
       // v464 : buffer vide = politique par paliers ; n'importe quel chiffre tapé (même 0) est gardé tel quel
-      const base = calc.mat+calc.mo+calc.depl+calc.quin, B = docBorne(d, calc), manuelB = d.buffer!=null && String(d.buffer).trim()!=='';
-      const bufPct = manuelB ? (cvNum(d.buffer)||0) : bufferAuto(base-B.prix, C.bufferPol), buf = (base-B.prix)*(bufPct/100), sug = arr5(base+buf);
+      // v742 : les blocs « à part » (borne, cordon de génératrice…) sortent du calcul : le buffer et le prix forfaitaire portent sur les travaux ; chaque bloc garde son prix (modifiable ici)
+      const AP = docAParts(d, calc), apL = AP.reduce((t,x)=>t+x.prixLignes,0), apT = AP.reduce((t,x)=>t+x.prix,0), B = {prix:apT};
+      const base = calc.mat+calc.mo+calc.depl+calc.quin, trav = base-apT, manuelB = d.buffer!=null && String(d.buffer).trim()!=='';
+      const bufPct = manuelB ? (cvNum(d.buffer)||0) : bufferAuto(trav, C.bufferPol), buf = trav*(bufPct/100), sug = arr5(trav+buf)+apT;
       const fo = cvNum(d.forfait), aForfait = d.forfait!=='' && d.forfait!=null && fo!=null;
       if(!base) return null;
       return <div className="card" style={{marginBottom:10}}>
@@ -16089,16 +16096,20 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
           {/* v651 : cases Déplacement / Quincaillerie aussi à l'étape 5 (décocher = la ligne disparaît du prix et du PDF) */}
           <label style={{display:'flex',gap:5,alignItems:'center',cursor:'pointer'}}><input type="checkbox" checked={!!d.depl} onChange={e=>maj({depl:e.target.checked})}/> Déplacement</label><b style={{textAlign:'right',opacity:d.depl?1:.45}}>{cvMoney(calc.depl)}</b>
           <label style={{display:'flex',gap:5,alignItems:'center',cursor:'pointer'}}><input type="checkbox" checked={!!d.quin} onChange={e=>maj({quin:e.target.checked})}/> Quincaillerie</label><b style={{textAlign:'right',opacity:d.quin?1:.45}}>{cvMoney(calc.quin)}</b>
-          <span style={{borderTop:'1px solid var(--border2)',paddingTop:2}}>Sous-total</span><b style={{textAlign:'right',borderTop:'1px solid var(--border2)',paddingTop:2}}>{cvMoney(base)}</b>
-          <span style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}><BufferChamp valeur={d.buffer} base={base-B.prix} C={C} onChange={x=>maj({buffer:x})}/>{bufPct!=null && <span className="muted" style={{fontSize:12}}>= {bufPct} %</span>}{B.prix>0 ? <span className="muted" style={{fontSize:12}}>(pas sur la borne)</span> : null}</span><b style={{textAlign:'right'}}>{cvMoney(buf)}</b>
-          <span style={{fontSize:15}}>Prix suggéré <span className="muted" style={{fontSize:12}}>avant taxes, arrondi à 5 $</span></span><b style={{textAlign:'right',fontSize:15}}>{cvMoney(sug)}</b>
-          {B.prix>0 && <><span className="muted" style={{paddingLeft:10}}>dont la borne ({B.nom})</span><span className="muted" style={{textAlign:'right'}}>{cvMoney(B.prix)}</span>
-            <span className="muted" style={{paddingLeft:10}}>dont les travaux électriques</span><span className="muted" style={{textAlign:'right'}}>{cvMoney(sug-B.prix)}</span></>}
+          {AP.map(x=><React.Fragment key={x.titre}>
+            <span style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',color:'var(--accent)'}}>⤷ À part : {x.titre} <span className="muted" style={{fontSize:12}}>(lignes : {cvMoney(x.prixLignes)}{x.manuel ? ' · prix changé à la main' : ''})</span></span>
+            <span style={{textAlign:'right',whiteSpace:'nowrap'}}><input value={(d.aparts||{})[x.titre]!=null ? (d.aparts||{})[x.titre] : ''} inputMode="decimal" placeholder={String(x.prixLignes)} title="Prix de ce bloc, imprimé tel quel ; vide = la somme de ses lignes" onChange={e=>maj({aparts:{...(d.aparts||{}), [x.titre]:e.target.value}})} style={{width:90,textAlign:'right',fontWeight:700}}/> $</span>
+          </React.Fragment>)}
+          <span style={{borderTop:'1px solid var(--border2)',paddingTop:2}}>Sous-total{AP.length ? <span className="muted" style={{fontSize:12}}> · dont travaux {cvMoney(trav)}</span> : null}</span><b style={{textAlign:'right',borderTop:'1px solid var(--border2)',paddingTop:2}}>{cvMoney(base)}</b>
+          <span style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}><BufferChamp valeur={d.buffer} base={trav} C={C} onChange={x=>maj({buffer:x})}/>{bufPct!=null && <span className="muted" style={{fontSize:12}}>= {bufPct} %</span>}{AP.length ? <span className="muted" style={{fontSize:12}}>(sur les travaux seulement)</span> : null}</span><b style={{textAlign:'right'}}>{cvMoney(buf)}</b>
+          <span style={{fontSize:15}}>Prix suggéré <span className="muted" style={{fontSize:12}}>avant taxes, travaux arrondis à 5 $</span></span><b style={{textAlign:'right',fontSize:15}}>{cvMoney(sug)}</b>
+          {AP.length>0 && <>{AP.map(x=><React.Fragment key={'d'+x.titre}><span className="muted" style={{paddingLeft:10}}>dont {x.titre}</span><span className="muted" style={{textAlign:'right'}}>{cvMoney(x.prix)}</span></React.Fragment>)}
+            <span className="muted" style={{paddingLeft:10}}>dont les travaux électriques (avec buffer)</span><span className="muted" style={{textAlign:'right'}}>{cvMoney(sug-apT)}</span></>}
         </div>
         <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginTop:8,fontSize:14}}>
-          <b>Ton prix (forfaitaire)</b> <input value={d.forfait||''} onChange={e=>maj({forfait:e.target.value})} inputMode="decimal" placeholder={String(sug)} style={{width:100,textAlign:'right',fontWeight:700}}/> $ <span className="muted" style={{fontSize:12}}>avant taxes — c'est ce prix qui est imprimé{B.prix>0 && aForfait ? ' (borne '+cvMoney(B.prix)+' + travaux '+cvMoney(fo-B.prix)+')' : ''}</span></div>
+          <b>Ton prix (forfaitaire)</b> <input value={d.forfait||''} onChange={e=>maj({forfait:e.target.value})} inputMode="decimal" placeholder={String(sug)} style={{width:100,textAlign:'right',fontWeight:700}}/> $ <span className="muted" style={{fontSize:12}}>avant taxes — c'est ce prix qui est imprimé{AP.length && aForfait ? ' ('+AP.map(x=>cvMoney(x.prix)).join(' + ')+' à part + travaux '+cvMoney(fo-apT)+')' : ''}</span></div>
         <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginTop:6,fontSize:13}}>
-          {aForfait && (()=>{ const tb = base-B.prix, bf = fo-base, pc = tb>0 ? bf/tb*100 : 0;   // v499 : le buffer que je me laisse avec mon prix forfaitaire
+          {aForfait && (()=>{ const tb = trav, bf = fo-base, pc = tb>0 ? bf/tb*100 : 0;   // v499 : le buffer que je me laisse avec mon prix forfaitaire
             return <span style={{width:'100%',fontSize:14,fontWeight:700,color:bf<0 ? 'var(--danger)' : pc<(bufPct||0)-0.5 ? 'var(--warning)' : 'var(--success)'}}>
               {bf<0 ? '⚠ Sous le coût : ' : 'Buffer que tu te laisses : '}{cvMoney(bf)} ({(Math.round(pc*10)/10).toString().replace('.',',')} %)
               <span className="muted" style={{fontWeight:400,fontSize:12}}> · suggéré {bufPct!=null ? String(Math.round(bufPct*10)/10).replace('.',',')+' %' : '—'} ({cvMoney(buf)})</span></span>; })()}
