@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v739';   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v740';   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -10781,10 +10781,11 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
   const infosDe = s => { const b = brouillons[s.cle], bi = b ? brouillonInfos(b) : {};
     if(b) return {nom:bi.nom || s.client || '', tel:bi.tel || '', courriel:(bi.courriel || s.courriel || '').toLowerCase(), adresse:bi.adresse || '', travaux:bi.travaux || '', demande:'',
       type: bi.typeProjet || s.typeProjet || soumTypeDevine(s.sujet) || soumTypeDevine(bi.travaux)};
-    const i = s.infos || {}, fs = soumFicheLue(s.cle) || {};   // v445 : la fiche client vérifiée l'emporte
+    const i = s.infos || {}, fs = soumFicheLue(s.cle) || (i.fiche && i.nom ? i : {});   // v445 : la fiche client vérifiée l'emporte · v740 : aussi quand elle est écrite dans la feuille (même fiche sur tous les ordis)
+    const lu = (!i.tel || !i.adresse) && s.extrait ? (()=>{ try{ const e = sfEtiquettes(s.extrait), x = sfLireTexte(s.extrait); return {tel:e.tel || x.tels[0] || '', adresse:e.adresse || x.adrs[0] || ''}; }catch(e){ return {}; } })() : {};   // v740 : tél./adresse lus dans le courriel
     if(fs.nom) return {nom:fs.nom, tel:fs.tel || i.tel || '', courriel:fs.courriel || (i.courriel || s.courriel || '').toLowerCase(), adresse:fs.adresse || i.adresse || '', travaux:i.travaux || s.extrait || '', demande:i.demande || '', fiche:fs.le,
       type: s.typeProjet || soumTypeDevine(s.sujet) || i.type || soumTypeDevine([i.travaux || s.extrait].join(' '))};
-    return {nom:i.nom || s.client || '', tel:i.tel || '', courriel:(i.courriel || s.courriel || '').toLowerCase(), adresse:i.adresse || '', travaux:i.travaux || s.extrait || '', demande:i.demande || '',
+    return {nom:i.nom || s.client || '', tel:i.tel || lu.tel || '', courriel:(i.courriel || s.courriel || '').toLowerCase(), adresse:i.adresse || lu.adresse || '', travaux:i.travaux || s.extrait || '', demande:i.demande || '',
       type: s.typeProjet || soumTypeDevine(s.sujet) || i.type || soumTypeDevine([i.travaux || s.extrait].join(' '))}; };
   // v641 : demandes mises ensemble — la principale garde la liste (infos.jointes), l'autre passe « Jointe »
   // v646 : le lien est gardé sur la demande jointe (note « Avec … · <clé> », colonnes du CRM) — la colonne Q est réécrite par La mémoire
@@ -10922,7 +10923,9 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
         onDossier={async(d, fin)=>{ if(fin) setTick(t=>t+1); else await S.dossierPhotos(s, d); }}
         onFermer={()=>setFicheOuv('')} onSauve={async f=>{ setFicheOuv(''); setFicheTick(t=>t+1);
           const ty = s.typeProjet || i.type || ''; const t = f.nom+(ty ? ' — '+ty : '');   // v450 : le titre de la demande devient « Nom — Catégorie »
-          try{ if(t!==s.titre) await S.majCol(s, 'T', t, 'titre'); }catch(e){} }}/>}
+          try{ if(t!==s.titre) await S.majCol(s, 'T', t, 'titre'); }catch(e){}
+          // v740 : la fiche vérifiée est écrite dans la feuille (colonne Q) — elle suit la demande sur tous les ordis, pas juste dans ce navigateur
+          try{ const inf = {...(s.infos||{}), nom:f.nom, tel:f.tel, courriel:f.courriel, adresse:f.adresse, fiche:f.le}; await S.majCol(s, 'Q', JSON.stringify(inf), 'infosTxt'); S.relire && S.relire(true); }catch(e){} }}/>}
     </div>;
   };
 
