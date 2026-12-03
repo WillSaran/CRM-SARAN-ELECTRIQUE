@@ -322,7 +322,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v740';   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v741';   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -11731,7 +11731,7 @@ function useCatalogue(cfg){
   },[etat.offres, etat.liens, etat.produits, parCode, parSig]);
   const offresDe = code => liensOffres.par[codeNorm(codeMaitre(code))] || [];
   // Meilleur prix dans l'unité de TON produit (un prix au mètre est converti au pied si ton produit se vend au pied)
-  const uniteDe = code => { const p = parCode[codeNorm(code)]; return p ? p.unite : ''; };
+  const uniteDe = code => { const p = parCode[codeNorm(code)]; const u = p ? String(p.unite||'') : ''; return /^fil$/i.test(u) ? 'm' : u; };   // v741 : « FIL » (catégorie mise en unité) = au mètre, comme les sites
   const meilleureOffre = code => { const u = uniteDe(code); let best=null, bp=Infinity;
     offresDe(code).forEach(o=>{ if(!(o.prix>0)) return; const x = prixEnUnite(o.prix, o.unite, u || o.unite); if(x<bp){ bp=x; best=o; } }); return best; };
   const fournisseurs = useMemo(()=>[...new Set(etat.offres.map(o=>o.f))].sort((a,b)=>{ const i=x=>{ const k=FOURN_ORDRE.indexOf(x); return k<0?9:k; }; return i(a)-i(b) || a.localeCompare(b); }),[etat.offres]);
@@ -12533,6 +12533,12 @@ function docVide(){ return {prixFiges:true, numero:'', type:'Soumission', typePr
 const DOC_BORNE_RE = /^(FLOX|FLOG|BORNE|LEV-EV|EVC40|SCH-EVR|EVDUTY|GRIZZL|WALPULSAR)/i;   // v618 : + Schneider EVlink, FLO, EVDuty, Grizzl-E, Wallbox
 function docBorne(d, calc){ const L = (d.lignes||[]).filter(l=>DOC_BORNE_RE.test(String(l.code||'')) && cvNum(l.qte));
   return {lignes:L, prix:Math.round(L.reduce((t,l)=>t+calc.px(l.code,l)*(cvNum(l.qte)||0),0)*100)/100, nom:L.map(l=>l.desc||l.code).join(', ')}; }
+// v741 : blocs montrés à part dans le sommaire de la soumission — la borne (ci-dessus) et toute ligne marquée `apart:'<titre>'`
+// (ex. le cordon de génératrice préparé par nous : le client voit ce que le cordon coûte, le reste = travaux électriques)
+function docAParts(d, calc){ const out = [], B = docBorne(d, calc); if(B.prix>0) out.push({titre:'Borne de recharge — '+B.nom, prix:B.prix, borne:true});
+  const g = {}; (d.lignes||[]).forEach(l=>{ const t = String(l.apart||'').trim(); if(!t || !cvNum(l.qte)) return; g[t] = (g[t]||0) + calc.px(l.code,l)*(cvNum(l.qte)||0); });
+  Object.entries(g).forEach(([titre,prix])=>{ if(prix>0) out.push({titre, prix:Math.round(prix*100)/100}); });
+  return out; }
 function docCalcul(d, prixDe){
   const h1 = d.jours.reduce((t,j)=>t+(cvNum(j.sa01)||0),0), h2 = d.jours.reduce((t,j)=>t+(cvNum(j.sa02)||0),0);
   const px = (code, l) => l && l.prix!=='' && l.prix!=null ? (cvNum(l.prix)||0) : (prixDe(code, l && l.unite)||0);
@@ -12615,10 +12621,10 @@ function docHtml(d, calc, plan, imprimer){
   const sommaire = !prix ? '' : forfait ?
     '<tr class="som"><td></td><td class="b">'+libTotal+'</td><td class="n b">'+m(calc.st)+'</td></tr>' :
     '<tr class="som"><td colspan="2"><i>Main-d\'oeuvre</i>&nbsp; '+m(calc.mo)+' &nbsp;&nbsp;&nbsp;&nbsp; <i>Matériel et autres</i>&nbsp; '+m(calc.mat+calc.depl+calc.quin)+'</td><td colspan="2" class="n">'+libTotal+'</td><td class="n">'+m(calc.st)+'</td></tr>';
-  const B = (prix && d.type==='Soumission') ? docBorne(d, calc) : {prix:0};
-  const sections = B.prix>0 && B.prix<calc.st ? (forfait
-      ? '<tr class="som"><td></td><td>Borne de recharge — '+esc(B.nom)+'</td><td class="n">'+m(B.prix)+'</td></tr><tr><td></td><td>Travaux électriques : câblage, matériel, installation, main-d\'œuvre et déplacement</td><td class="n">'+m(calc.st-B.prix)+'</td></tr><tr class="som"><td></td><td class="b">'+libTotal+'</td><td class="n b">'+m(calc.st)+'</td></tr>'
-      : '<tr class="som"><td colspan="4">Borne de recharge — '+esc(B.nom)+'</td><td class="n">'+m(B.prix)+'</td></tr><tr><td colspan="4">Travaux électriques : câblage, matériel, installation, main-d\'œuvre et déplacement</td><td class="n">'+m(calc.st-B.prix)+'</td></tr><tr class="som"><td colspan="4" class="b n">'+libTotal+'</td><td class="n b">'+m(calc.st)+'</td></tr>') : '';   // v394
+  const AP = (prix && d.type==='Soumission') ? docAParts(d, calc) : [], apTotal = AP.reduce((t,x)=>t+x.prix,0);   // v394 borne · v741 : tout bloc « à part » (cordon de génératrice…)
+  const sections = AP.length && apTotal<calc.st ? (forfait
+      ? AP.map(x=>'<tr class="som"><td></td><td>'+esc(x.titre)+'</td><td class="n">'+m(x.prix)+'</td></tr>').join('')+'<tr><td></td><td>Travaux électriques : câblage, matériel, installation, main-d\'œuvre et déplacement</td><td class="n">'+m(calc.st-apTotal)+'</td></tr><tr class="som"><td></td><td class="b">'+libTotal+'</td><td class="n b">'+m(calc.st)+'</td></tr>'
+      : AP.map(x=>'<tr class="som"><td colspan="4">'+esc(x.titre)+'</td><td class="n">'+m(x.prix)+'</td></tr>').join('')+'<tr><td colspan="4">Travaux électriques : câblage, matériel, installation, main-d\'œuvre et déplacement</td><td class="n">'+m(calc.st-apTotal)+'</td></tr><tr class="som"><td colspan="4" class="b n">'+libTotal+'</td><td class="n b">'+m(calc.st)+'</td></tr>') : '';
   const taxes = (prix && d.type==='Facture') ? '<table class="tx"><tr><td>TPS (5 %)</td><td class="n">'+m(calc.tps)+'</td></tr><tr><td>TVQ (9,975 %)</td><td class="n">'+m(calc.tvq)+'</td></tr><tr class="b"><td>Total</td><td class="n">'+m(calc.total)+'</td></tr></table>' : '';
   const adr = String(d.adresse||'').split(/\s*,\s*/).filter(Boolean);
   const logo = PLAN_IMG[LOGO_ID] ? '<img src="'+PLAN_IMG[LOGO_ID]+'" style="height:78px;max-width:170px;object-fit:contain"/>' : '<div style="font:bold 30px Arial;color:#222;letter-spacing:2px">SARAN</div>';
@@ -13340,7 +13346,7 @@ const CALC_SOUMISSION = {
           <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>Prise d'entrée : {trente ? <b>Kit Leviton 37830-KIT (boîtier, prise L14-30, couvercle)</b> : sel(v.entree50||'gen6338', x=>maj({entree50:x}), [['gen6338','Generac 6338 — boîtier 50 A twistlock, résine, branché par le bas (Lumen)'],['gen6347','Generac 6347 — boîtier 50 A twistlock, aluminium, couvercle à ressort (Lumen)'],['cs6375','Leviton CS6375 dans une boîte RJB PVC 5×5×4 + couvercle rond'],['pb50','Reliance PB50 (boîtier tout assemblé, CS6375)']])}</div>
         </div>
         <div style={{display:'grid',gap:6,padding:8,border:'1px solid var(--border)',borderRadius:8}}>
-          {c('cordon','5. Option : préparer le cordon de génératrice (SOOW 8/4)')}
+          {c('cordon','5. Option : préparer le cordon de génératrice (SOOW 10/4 pour 30 A, 6/4 pour 50 A) — montré à part sur la soumission')}
           {v.cordon && <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',paddingLeft:12}}>Longueur {sel(['10','15','20','25','30','50'].includes(String(v.longCordon)) ? String(v.longCordon) : 'autre', x=>maj({longCordon: x==='autre' ? '' : x}), [['10','10 pi'],['15','15 pi'],['20','20 pi'],['25','25 pi'],['30','30 pi'],['50','50 pi'],['autre','autre']])}
             {!['10','15','20','25','30','50'].includes(String(v.longCordon)) && <>{n('longCordon',50)} pi</>}
             {trente ? <span className="muted">fiches L14-30 : femelle 2713 + mâle 2711</span>
@@ -13351,7 +13357,7 @@ const CALC_SOUMISSION = {
     calculer(v, t){
       const manque = []; const T = key => { const x = t(key); if(x==null) manque.push(key); return x||0; };
       const g = genCalcul(v), trente = v.amp!=='60', L = [];
-      const ajout = (code, desc, qte, unite, verifier) => { if(qte>0){ const ex = L.find(l=>l.code===code); if(ex) ex.qte = String(+ex.qte + qte); else L.push({code, desc, unite:unite||'un', qte:String(qte), prix:'', ...(verifier ? {verifier:true} : {})}); } };
+      const ajout = (code, desc, qte, unite, verifier, apart) => { if(qte>0){ const ex = L.find(l=>l.code===code); if(ex) ex.qte = String(+ex.qte + qte); else L.push({code, desc, unite:unite||'un', qte:String(qte), prix:'', ...(verifier ? {verifier:true} : {}), ...(apart ? {apart} : {})}); } };
       // Panneau de transfert + disjoncteur d'alimentation dans le panneau principal
       ajout(trente ? 'CQO48M30DSGP' : 'CQO48M60DSGP', 'Panneau de génératrice Square D QO '+(trente?'30':'60')+' A avec interlock (4 espaces / 8 circuits)', 1);
       const pr = {QO:'QO2', HOM:'CHOM2', BR:'BR2', SIE:'SIEQ2'}[v.principal], a = trente ? '30' : '60';
@@ -13372,12 +13378,17 @@ const CALC_SOUMISSION = {
       else { ajout('CS6375','Prise d\'entrée Leviton CS6375 50 A twistlock', 1); ajout('RJB554','Boîte de jonction PVC 5×5×4 (RJB)', 1, 'un', true); ajout('COUV-CS6375','Couvercle rond étanche pour la CS6375 (code à confirmer)', 1, 'un', true); }
       // Cordon (option)
       const lc = Math.max(0, Math.round(cvNum(v.longCordon)||0));
+      // v741 : le cordon est préparé par nous — ses lignes sont marquées « à part » : le client voit le prix du cordon séparément dans le sommaire
+      const AP = v.cordon && lc ? 'Cordon de génératrice '+lc+' pi, préparé par nous ('+(trente ? 'SOOW 10/4, fiches L14-30' : 'SOOW 6/4, fiches 50 A')+')' : '';
       if(v.cordon && lc){
-        ajout('84SOOW','Cordon souple SOOW 8/4 (code à confirmer)', lc, 'pi', true);
-        if(trente){ ajout('2713','Fiche femelle twistlock L14-30R (Leviton 2713)', 1); ajout('2711','Fiche mâle twistlock L14-30P (Leviton 2711)', 1); }
-        else { ajout('CS6364','Fiche femelle twistlock 50 A (Leviton CS6364)', 1);
-          if(v.priseGen==='cs') ajout('CS6365','Fiche mâle twistlock 50 A (Leviton CS6365)', 1);
-          else ajout('1450P','Fiche mâle 14-50P 50 A (code à confirmer)', 1, 'un', true); } }
+        if(trente) ajout('CAPTIRE 4C10','Cordon souple SOOW 10/4 (30 A)', lc, 'pi', false, AP);
+        else ajout('64SOOW','Cordon souple SOOW 6/4 (50 A, code à confirmer)', lc, 'pi', true, AP);
+        if(trente){ ajout('2713','Fiche femelle twistlock L14-30R (Leviton 2713)', 1, 'un', false, AP); ajout('2711','Fiche mâle twistlock L14-30P (Leviton 2711)', 1, 'un', false, AP); }
+        else { ajout('CS6364','Fiche femelle twistlock 50 A (Leviton CS6364)', 1, 'un', false, AP);
+          if(v.priseGen==='cs') ajout('CS6365','Fiche mâle twistlock 50 A (Leviton CS6365)', 1, 'un', false, AP);
+          else ajout('1450P','Fiche mâle 14-50P 50 A (code à confirmer)', 1, 'un', true, AP); }
+        const mo = t(trente ? 'GEN-CORDON-30' : 'GEN-CORDON-50'); const moC = mo!=null ? mo : Math.round((t('SA01')||0)*0.75*100)/100;   // tarif, sinon 45 min d'assemblage
+        L.push({code:'GEN-CORDON-MO', desc:'Préparation du cordon : montage des fiches, serrage, test de continuité', unite:'un', qte:'1', prix:String(moC), apart:AP}); }
       // Prix (onglet Prix)
       const D = Math.max(0, cvNum(v.dist)||0);
       let px = T(trente ? 'GEN-BASE-30' : 'GEN-BASE-60') + g.circuits.length*T('GEN-CIRCUIT') + (cvNum(v.jb)!=null ? cvNum(v.jb) : 100);
@@ -13390,7 +13401,7 @@ const CALC_SOUMISSION = {
         g.circuits.length ? 'Transfert des circuits suivants vers le panneau de génératrice : '+Object.entries(g.circuits.reduce((m,x)=>{ m[x.nom] = (m[x.nom]||0)+1; return m; },{})).map(([n,q])=>n.toLowerCase()+(q>1 ? ' (×'+q+')' : '')).join(', ')+' ('+g.circuits.length+' circuit'+(g.circuits.length>1?'s':'')+').' : '',
         'Prise d\'entrée de génératrice '+(trente ? '30 A (L14-30)' : '50 A twistlock')+' installée à l\'extérieur'+(D ? ', fil de '+Math.ceil(D)+' pi ' : ', fil ')+parcoursTxt+'.',
         'Boîte de jonction pour prolonger les fils incluse au besoin.',
-        v.cordon && lc ? 'Cordon de génératrice de '+lc+' pi préparé ('+(trente ? 'fiches L14-30' : 'fiches 50 A')+').' : '',
+        v.cordon && lc ? 'Cordon de génératrice de '+lc+' pi préparé par nous ('+(trente ? 'SOOW 10/4, fiches L14-30' : 'SOOW 6/4, fiches 50 A')+') — son prix est indiqué à part dans le sommaire.' : '',
         'Raccordement et vérification selon les normes en vigueur.'].filter(Boolean);
       const rem = [v.note ? 'Note : '+v.note : '', g.poles>8 ? 'ATTENTION : '+g.poles+' pôles pour un panneau de 4 espaces / 8 circuits.' : ''].filter(Boolean).join('\n');
       return {manque:[...new Set(manque)], forfait: manque.length ? '' : arr5(px), installation:arr5(px), borne:0,
