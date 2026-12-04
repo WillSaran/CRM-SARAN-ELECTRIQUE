@@ -334,7 +334,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v762';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v763';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -4527,7 +4527,15 @@ function MemoireDerniereMaj({cfg, refreshKey}){
   return <span className="muted" style={{fontSize:12,cursor:'help'}} title={tri.map(x=>(MEMOIRE_TACHES[x.nom]||x.nom)+' : '+hm(x.d)).join('\n')}>
     🧠 La mémoire mise à jour <b style={{color:'var(--text)'}}>{memoireIlya(der.d)}</b> ({hm(der.d)}){soumi && <> · soumissions {memoireIlya(soumi.d)}</>}</span>;
 }
-function TableauDeBordView({cfg, data, toast, refreshKey, onNavigate}){
+/* v763 : tableau de bord principal — deux onglets : gestion de projet (comme avant) et gestion finance (sous le verrou de la Comptabilité) */
+function TableauDeBordView(props){
+  const [ong,setOng]=useState(()=>{ try{ return localStorage.getItem('dash_onglet')||'projet'; }catch(e){ return 'projet'; } });
+  const choisir = k => { setOng(k); try{ localStorage.setItem('dash_onglet', k); }catch(e){} };
+  return <div>
+    <div style={{display:'flex',gap:6,marginBottom:10}}>{[['projet','🏗️ Gestion de projet'],['finance','💵 Gestion finance']].map(([k,l])=><button key={k} className={'btn btn-sm'+(ong===k?' btn-p':'')} onClick={()=>choisir(k)}>{l}</button>)}</div>
+    {ong==='finance' ? <VerrouCompta cfg={props.cfg}><Finances cfg={props.cfg} refreshKey={props.refreshKey}/></VerrouCompta> : <TableauDeBordProjets {...props}/>}
+  </div>; }
+function TableauDeBordProjets({cfg, data, toast, refreshKey, onNavigate}){
   const [, setTicAttitre] = useState(0);
   const {loading, err, events, registry, factures, appels, courriels, achats, archives, lent} = useClientsData(cfg, refreshKey+'|d');
   const [commandes] = useCommandes(cfg);
@@ -21761,10 +21769,20 @@ function finCodeClient(f){ const c = String(f.client||''), n = cvNorm(c);
   if(/dext|cuisinesrivesud|crs/.test(n)) return 'CRS'; if(/payne/.test(n)) return 'PAY'; if(/actiplus|ascension/.test(n)) return 'ASC'; return 'PART'; }
 const finPlus = (iso, j) => { const d = new Date(iso+'T12:00:00'); d.setDate(d.getDate()+j); return localDateStr(d); };
 const finLundi = iso => { const d = new Date(iso+'T12:00:00'), w = (d.getDay()+6)%7; d.setDate(d.getDate()-w); return localDateStr(d); };
-function Finances({cfg, refreshKey}){
+/* composants de la vue Finances (hors du composant, sinon les champs perdent le focus à chaque touche) */
+const fk$ = v => cvMoney(v).replace(/,\d\d(?=\s*\$)/,'');   // sans les cents, pour que ça reste compact
+const FinKpi = ({t, v, s, c, onClick, children}) => <div className="card" onClick={onClick} style={{margin:0,padding:'8px 12px',cursor:onClick?'pointer':'default',minWidth:0}}><div className="muted" style={{fontSize:11.5,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{t}</div>{children || <b style={{fontSize:19,color:c,fontVariantNumeric:'tabular-nums'}}>{v}</b>}{s && <div className="muted" style={{fontSize:11,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{s}</div>}</div>;
+const FinLigne = ({x, sens}) => <div style={{display:'grid',gridTemplateColumns:'46px 1fr auto',gap:6,padding:'3px 0',borderBottom:'1px dashed var(--border)',fontSize:12.5,alignItems:'baseline'}}>
+  <span className="muted">{cvFmtDay(x.quand)}</span><span style={{minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={x.qui+' — '+x.quoi+(x.note ? ' · '+x.note : '')}><b style={{color:x.retard ? 'var(--danger)' : undefined}}>{x.qui}</b> <span className="muted">{x.quoi}{x.note ? ' · '+x.note : ''}</span></span>
+  <b style={{color:sens>0 ? 'var(--success)' : 'var(--danger)',fontVariantNumeric:'tabular-nums'}}>{sens>0 ? '+' : '−'}{fk$(x.m)}</b></div>;
+const FinCol = ({titre, tot, sens, children, action}) => <div className="card" style={{margin:0,padding:'8px 12px',display:'flex',flexDirection:'column',minHeight:0,maxHeight:'min(52vh, 460px)'}}>
+  <div style={{display:'flex',alignItems:'baseline',gap:6,marginBottom:4}}><b style={{fontSize:13.5}}>{titre}</b>{tot!=null && <b style={{marginLeft:'auto',color:sens>0 ? 'var(--success)' : sens<0 ? 'var(--danger)' : undefined,fontVariantNumeric:'tabular-nums'}}>{sens>0 ? '+' : sens<0 ? '−' : ''}{fk$(tot)}</b>}{action}</div>
+  <div style={{overflowY:'auto',minHeight:0,flex:1}}>{children}</div></div>;
+function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout sur un écran */
   const d = useClientsData(cfg, refreshKey+'|fin'), couts = useThorCouts(), T = useTaxes(cfg, 0), pts = usePointagesTous(cfg);
   const id = cfg && cfg.memoireJobsSpreadsheetId, auj = localDateStr(new Date());
-  const [F,setF]=useState({lu:false, existe:false, l:[]}), [sem,setSem]=useState(null), [ouv,setOuv]=useState({}), [edSolde,setEdSolde]=useState(null), [nvFixe,setNvFixe]=useState(null), [occ,setOcc]=useState(false);
+  const [F,setF]=useState({lu:false, existe:false, l:[]}), [sem,setSem]=useState(null), [edSolde,setEdSolde]=useState(null), [nvFixe,setNvFixe]=useState(null), [occ,setOcc]=useState(false);
+  const [decal,setDecal]=useState(0), [voirPaie,setVoirPaie]=useState(false);
   const lire = async force => { let l = [], existe = false, s = [];
     try{ const r = await lireCache(id, FIN_ONGLET+'!A1:F', force); existe = true; l = (r.result.values||[]).slice(1).map((x,i)=>({row:i+2, type:x[0]||'', nom:x[1]||'', montant:cvNum(x[2])||0, jour:x[3]||'', note:x[4]||'', maj:x[5]||''})).filter(x=>x.type); }catch(e){}
     try{ const r = await lireCache(id, 'Semaines confirmées!A1:J', force); s = (r.result.values||[]).slice(1).map(x=>({sem:x[1]||'', nom:x[2]||'', h:cvNum(x[4])||0})).filter(x=>x.sem && x.nom); }catch(e){}
@@ -21777,102 +21795,88 @@ function Finances({cfg, refreshKey}){
   const fixes = F.l.filter(x=>x.type==='fixe' && x.montant);
   const factures = d.factures || {};
   const clients = useMemo(()=>cvBuildClients(d.events||[], d.registry||[], factures),[d.events, d.registry, d.factures]);
-  // ── ce qui rentre : factures envoyées pas encore payées
+  const ppd = useMemo(()=>thorPtsParDate(pts||[]),[pts]);
+  // ── ce qui rentre
   const recev = Object.values(factures).filter(f=>f && f.num && !f.annulee && !f.remplaceePar && f.envoi && (f.date||'')>=PAI_DEBUT && !['payee','credit','remplacee'].includes(f.etatPaie))
     .map(f=>{ const code = finCodeClient(f), D = FIN_DELAIS[code] || FIN_DELAIS.PART, base = String(f.envoi||f.date).slice(0,10), reste = arrondi((f.ttc||0)-(f.paye||0));
-      const prevu = finPlus(base, D.prevu), max = finPlus(base, D.max);
-      return {f, code, reste, prevu, max, retard: max < auj}; }).filter(x=>x.reste>0.5);
-  // ── paie : moyenne des 4 dernières semaines confirmées × coût réel de l'heure de chaque gars (dossier de paie : taux CCQ commercial + vacances + avantages + charges)
+      return {f, code, reste, prevu:finPlus(base, D.prevu), max:finPlus(base, D.max), retard:finPlus(base, D.max) < auj}; }).filter(x=>x.reste>0.5);
+  const nomClient = x => x.code==='PART' ? (x.f.nom || String(x.f.client||'').replace(/<.*$/,'').trim() || 'Particulier') : x.code;
+  // ── paie (coût réel de chaque gars, dossier de paie / taux CCQ)
   const paie = (()=>{ if(!sem || !sem.length) return null; const sems = [...new Set(sem.map(x=>x.sem))].sort().slice(-4); if(!sems.length) return null;
     const parGars = {}; sem.filter(x=>sems.includes(x.sem)).forEach(x=>{ parGars[x.nom] = (parGars[x.nom]||0) + x.h; });
     const lignes = Object.entries(parGars).map(([nom, h])=>{ const hs = h/sems.length, c = thorCoutEmploye(couts, nom); return {nom, h:Math.round(hs*10)/10, coutH:c.coutH, source:c.source, cout:arrondi(hs*c.coutH)}; }).sort((a,b)=>b.cout-a.cout);
     return {sems, lignes, total:arrondi(lignes.reduce((t,x)=>t+x.cout,0))}; })();
-  // ── TPS / TVQ du trimestre en cours : à remettre le dernier jour du mois qui suit la fin du trimestre
-  const taxes = (()=>{ if(!T.lu) return null; try{ const per = txPeriode('trim', auj), [a,b] = txBornes('trim', per), dans = x => x.date>=a && x.date<=b;
-      const V = T.ventes.filter(dans), A = [...T.achats.filter(dans), ...T.depenses.filter(dans)], s = (L,k) => L.reduce((t,x)=>t+(+x[k]||0),0);
-      const net = txR(s(V,'tps')-s(A,'tps')+s(V,'tvq')-s(A,'tvq')), fin = new Date(b+'T12:00:00'); fin.setMonth(fin.getMonth()+2, 0);
-      return {net, du:localDateStr(fin), per:a+' au '+b}; }catch(e){ return null; } })();
-  // ── semaines
-  const L0 = finLundi(auj), NB = 12, semaines = Array.from({length:NB}, (_,i)=>{ const a = finPlus(L0, i*7); return {a, b:finPlus(a, 6), in:[], out:[]}; });
-  const semDe = iso => iso < L0 ? semaines[0] : semaines.find(s=>iso>=s.a && iso<=s.b);
-  recev.forEach(x=>{ const s = semDe(x.prevu < auj ? auj : x.prevu); if(s) s.in.push({qui:(CLIENT_CODES[x.code]||(x.code==='PART' ? (x.f.nom||x.f.client||'Particulier') : x.code)), pourquoi:'Facture #'+x.f.num+(x.f.desc ? ' — '+x.f.desc : ''), quand:x.prevu, m:x.reste, note: x.retard ? 'en retard (devait rentrer au plus tard le '+cvFmtDay(x.max)+')' : x.code==='CRS' ? 'CRS : entre le '+cvFmtDay(x.prevu)+' et le '+cvFmtDay(x.max) : ''}); });
-  semaines.forEach(s=>{ if(paie && paie.total) s.out.push({qui:'Les gars ('+paie.lignes.length+')', pourquoi:'Paie de la semaine (estimé)', quand:finPlus(s.a, 3), m:paie.total, note:'moyenne des 4 dernières semaines'});
-    fixes.forEach(x=>{ const j = Math.max(1, Math.min(28, parseInt(x.jour,10)||1)); [s.a.slice(0,7), s.b.slice(0,7)].filter((v,i,A)=>A.indexOf(v)===i).forEach(m=>{ const dt = m+'-'+String(j).padStart(2,'0'); if(dt>=s.a && dt<=s.b && dt>=auj) s.out.push({qui:x.nom, pourquoi:x.note||'Dépense fixe', quand:dt, m:x.montant, note:'chaque mois le '+j}); }); });
-    if(taxes && taxes.net>0 && taxes.du>=s.a && taxes.du<=s.b) s.out.push({qui:'Revenu Québec', pourquoi:'TPS/TVQ du trimestre ('+taxes.per+')', quand:taxes.du, m:taxes.net, note:'estimé à date — continue de bouger jusqu\'à la fin du trimestre'}); });
-  let cumul = solde ? solde.montant : 0; semaines.forEach(s=>{ s.tin = arrondi(s.in.reduce((t,x)=>t+x.m,0)); s.tout = arrondi(s.out.reduce((t,x)=>t+x.m,0)); cumul = arrondi(cumul + s.tin - s.tout); s.solde = cumul; });
-  // ── argent à venir : PO pas encore facturés au complet (projets pas terminés)
+  // ── taxes : trimestre passé (s'il n'est pas encore dû) + trimestre en cours — à remettre le dernier jour du mois qui suit
+  const taxes = (()=>{ if(!T.lu) return []; const out = []; try{ const s = (L,k) => L.reduce((t,x)=>t+(+x[k]||0),0), per = txPeriode('trim', auj);
+      [txDecaler('trim', per, -1), per].forEach((p,i)=>{ const [a,b] = txBornes('trim', p), dans = x => x.date>=a && x.date<=b;
+        const V = T.ventes.filter(dans), A = [...T.achats.filter(dans), ...T.depenses.filter(dans)];
+        const tps = txR(s(V,'tps')-s(A,'tps')), tvq = txR(s(V,'tvq')-s(A,'tvq')), du = (()=>{ const x = new Date(b+'T12:00:00'); x.setMonth(x.getMonth()+2, 0); return localDateStr(x); })();
+        if(i===0 && du < auj) return; out.push({a, b, tps, tvq, net:txR(tps+tvq), du, enCours:i===1}); }); }catch(e){} return out; })();
+  // ── le mois affiché
+  const moisDe = k => { const x = new Date(auj.slice(0,7)+'-01T12:00:00'); x.setMonth(x.getMonth()+k); return localDateStr(x).slice(0,7); };
+  const finMois = m => { const x = new Date(m+'-01T12:00:00'); x.setMonth(x.getMonth()+1, 0); return localDateStr(x); };
+  const mouvements = (de, a) => { const IN = [], OUT = [];
+    recev.forEach(x=>{ const q = x.prevu < auj ? auj : x.prevu; if(q>=de && q<=a) IN.push({quand:q, qui:nomClient(x), quoi:'#'+x.f.num+(x.f.desc ? ' '+x.f.desc : ''), m:x.reste, retard:x.retard, note:x.retard ? 'en retard' : x.code==='CRS' ? 'au plus tard '+cvFmtDay(x.max) : ''}); });
+    if(paie && paie.total){ const jeudis = []; for(let t = de; t<=a; t = finPlus(t, 1)){ if(new Date(t+'T12:00:00').getDay()===4) jeudis.push(t); } if(jeudis.length) OUT.push({quand:jeudis[0], qui:'Paie', quoi:jeudis.length+' jeudi'+(jeudis.length>1?'s':'')+' × '+cvMoney(paie.total)+' (estimé)', m:arrondi(paie.total*jeudis.length), paie:true}); }
+    fixes.forEach(x=>{ const j = Math.max(1, Math.min(28, parseInt(x.jour,10)||1)); const mm = new Set([de.slice(0,7), a.slice(0,7)]); mm.forEach(m=>{ const q = m+'-'+String(j).padStart(2,'0'); if(q>=de && q<=a) OUT.push({quand:q, qui:x.nom, quoi:x.note||'Dépense fixe', m:x.montant, fixe:x}); }); });
+    taxes.forEach(t=>{ if(t.net>0 && t.du>=de && t.du<=a) OUT.push({quand:t.du, qui:'TPS/TVQ', quoi:'trimestre '+cvFmtDay(t.a)+' – '+cvFmtDay(t.b)+(t.enCours ? ' (à date)' : ''), m:t.net}); });
+    IN.sort((x,y)=>String(x.quand).localeCompare(String(y.quand))); OUT.sort((x,y)=>String(x.quand).localeCompare(String(y.quand)));
+    return {IN, OUT, tin:arrondi(IN.reduce((t,x)=>t+x.m,0)), tout:arrondi(OUT.reduce((t,x)=>t+x.m,0))}; };
+  const mois = [0,1,2].map(k=>{ const m = moisDe(k), de = k===0 ? auj : m+'-01', a = finMois(m); return {m, de, a, ...mouvements(de, a)}; });
+  let cum = solde ? solde.montant : 0; mois.forEach(x=>{ x.debut = cum; cum = arrondi(cum + x.tin - x.tout); x.fin = cum; });
+  const M = mois[Math.min(decal, 2)];
+  const nomMois = m => new Date(m+'-15T12:00:00').toLocaleDateString('fr-CA', {month:'long', year:'numeric'});
+  // ── projets
   const aVenir = []; Object.values(clients).forEach(c=>(c.jobs||[]).forEach(j=>{ if(!j.po || ['done','archive'].includes(j.status)) return;
-    const fin = cvFinancesPO(j, d.registry, factures), po = fin.reduce((t,x)=>t+(x.ht||0),0), fac = fin.reduce((t,x)=>t+x.total,0); if(po>0 && po-fac>1) aVenir.push({c, j, po, fac, reste:arrondi(po-fac)}); }));
-  aVenir.sort((a,b)=>b.reste-a.reste);
-  // ── rentabilité par projet : facturé − matériel − (heures PunchPro × (coût réel du gars + équipement))
-  const ppd = useMemo(()=>thorPtsParDate(pts||[]),[pts]);
+    const fin = cvFinancesPO(j, d.registry, factures), po = fin.reduce((t,x)=>t+(x.ht||0),0), fac = fin.reduce((t,x)=>t+x.total,0); if(po>0 && po-fac>1) aVenir.push({c, j, reste:arrondi(po-fac)}); }));
   const rent = []; if(pts) Object.values(clients).forEach(c=>(c.jobs||[]).forEach(j=>{ if(!(j.billed>0) || !j.last || j.last < finPlus(auj, -120)) return;
     let mat = 0; try{ mat = cvMateriel(j, d.achats||[]).total||0; }catch(e){}
-    const L = thorHeuresProjet(ppd, j), h = L.reduce((t,l)=>t+l.heures,0), mo = L.reduce((t,l)=>t+l.heures*(thorCoutEmploye(couts, l.nom).coutH + THOR_EQUIP_H),0);
-    const cout = arrondi(mat+mo), profit = arrondi(j.billed-cout); rent.push({c, j, fac:j.billed, mat:arrondi(mat), mo:arrondi(mo), h, profit, marge:j.billed ? Math.round(profit/j.billed*100) : null, tauxFac: h ? arrondi((j.billed-mat)/h) : null}); }));
+    const L = thorHeuresProjet(ppd, j), h = L.reduce((t,l)=>t+l.heures,0), mo = L.reduce((t,l)=>t+l.heures*(thorCoutEmploye(couts, l.nom).coutH + THOR_EQUIP_H),0), profit = arrondi(j.billed-mat-mo);
+    rent.push({c, j, fac:j.billed, profit, marge:Math.round(profit/j.billed*100), h, tauxFac: h ? arrondi((j.billed-mat)/h) : null}); }));
   rent.sort((a,b)=>String(b.j.last).localeCompare(String(a.j.last)));
-  const cM = v => <span style={{fontVariantNumeric:'tabular-nums'}}>{cvMoney(v)}</span>;
+  const rentTot = rent.reduce((t,x)=>({fac:t.fac+x.fac, profit:t.profit+x.profit}),{fac:0, profit:0});
+  // ── affichage
   const coulS = v => v<0 ? 'var(--danger)' : v<5000 ? 'var(--warning)' : 'var(--success)';
-  const totRecev = arrondi(recev.reduce((t,x)=>t+x.reste,0)), totVenir = arrondi(aVenir.reduce((t,x)=>t+x.reste,0)), plusBas = semaines.reduce((m,s)=>Math.min(m, s.solde), Infinity);
   if(!id) return <div className="card muted">Réglages : la feuille « La mémoire — Jobs » n'est pas configurée.</div>;
-  return <div style={{display:'grid',gap:12}}>
-    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:10}}>
-      <div className="card" style={{margin:0,padding:'12px 14px'}}><div className="muted" style={{fontSize:12}}>🏦 Solde de banque</div>
-        {edSolde ? <div style={{display:'grid',gap:5,marginTop:4}}><input type="number" step="0.01" autoFocus value={edSolde.m} onChange={e=>setEdSolde({...edSolde, m:e.target.value})} placeholder="Solde aujourd'hui"/>
-            <div style={{display:'flex',gap:6}}><button className="btn btn-sm btn-p" disabled={occ} onClick={async()=>{ await ecrire(solde, ['solde','Banque', String(cvNum(edSolde.m)||0), auj, '']); setEdSolde(null); }}>Enregistrer</button><button className="btn btn-sm" onClick={()=>setEdSolde(null)}>Annuler</button></div></div>
-          : <div onClick={()=>setEdSolde({m:solde ? String(solde.montant) : ''})} style={{cursor:'pointer'}} title="Cliquer pour mettre ton solde à jour"><b style={{fontSize:22}}>{solde ? cM(solde.montant) : '—'}</b>
-            <div className="muted" style={{fontSize:11.5}}>{solde ? 'au '+cvFmtDay(solde.jour)+' · cliquer pour changer' : 'clique pour entrer ton solde'}</div></div>}</div>
-      <div className="card" style={{margin:0,padding:'12px 14px'}}><div className="muted" style={{fontSize:12}}>📥 À recevoir (factures envoyées)</div><b style={{fontSize:22}}>{cM(totRecev)}</b><div className="muted" style={{fontSize:11.5}}>{recev.length} facture{recev.length>1?'s':''}{recev.filter(x=>x.retard).length ? ' · '+recev.filter(x=>x.retard).length+' en retard' : ''}</div></div>
-      <div className="card" style={{margin:0,padding:'12px 14px'}}><div className="muted" style={{fontSize:12}}>🧾 Reste à facturer sur les PO</div><b style={{fontSize:22}}>{cM(totVenir)}</b><div className="muted" style={{fontSize:11.5}}>{aVenir.length} projet{aVenir.length>1?'s':''} · avant taxes</div></div>
-      <div className="card" style={{margin:0,padding:'12px 14px'}}><div className="muted" style={{fontSize:12}}>📉 Solde le plus bas prévu (12 sem.)</div><b style={{fontSize:22,color:solde ? coulS(plusBas) : 'var(--muted)'}}>{solde && isFinite(plusBas) ? cM(plusBas) : '—'}</b><div className="muted" style={{fontSize:11.5}}>{paie ? 'paie estimée '+cvMoney(paie.total)+' / sem.' : 'lecture des heures…'}</div></div>
+  return <div style={{display:'grid',gap:10}}>
+    <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+      <button className="btn btn-sm" disabled={decal<=0} onClick={()=>setDecal(decal-1)}>‹</button>
+      <b style={{fontSize:16,textTransform:'capitalize',minWidth:150,textAlign:'center'}}>{nomMois(M.m)}</b>
+      <button className="btn btn-sm" disabled={decal>=2} onClick={()=>setDecal(decal+1)}>›</button>
+      <span className="muted" style={{fontSize:12}}>{decal===0 ? 'd\'aujourd\'hui à la fin du mois' : 'prévision'}</span>
+      <button className="btn btn-sm" style={{marginLeft:'auto'}} onClick={()=>{ lire(true); window.dispatchEvent(new Event('crm-rafraichir')); }}>⟳ Mettre à jour</button></div>
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:8}}>
+      <FinKpi t="🏦 Solde de banque" s={solde ? 'au '+cvFmtDay(solde.jour)+' · cliquer pour changer' : 'clique pour l\'entrer'} onClick={edSolde ? undefined : ()=>setEdSolde({m:solde ? String(solde.montant) : ''})}>
+        {edSolde ? <div style={{display:'flex',gap:4,marginTop:2}} onClick={e=>e.stopPropagation()}><input type="number" step="0.01" autoFocus value={edSolde.m} onChange={e=>setEdSolde({...edSolde, m:e.target.value})} style={{minWidth:0}}/>
+          <button className="btn btn-sm btn-p" disabled={occ} onClick={async()=>{ await ecrire(solde, ['solde','Banque', String(cvNum(edSolde.m)||0), auj, '']); setEdSolde(null); }}>OK</button></div>
+          : <b style={{fontSize:19,fontVariantNumeric:'tabular-nums'}}>{solde ? fk$(solde.montant) : '—'}</b>}</FinKpi>
+      <FinKpi t={decal===0 ? 'Début (aujourd\'hui)' : 'Début du mois'} v={solde ? fk$(M.debut) : '—'}/>
+      <FinKpi t="📥 Rentre" v={'+'+fk$(M.tin)} c="var(--success)" s={M.IN.length+' paiement'+(M.IN.length>1?'s':'')+(M.IN.some(x=>x.retard) ? ' · '+M.IN.filter(x=>x.retard).length+' en retard' : '')}/>
+      <FinKpi t="📤 Sort" v={'−'+fk$(M.tout)} c="var(--danger)" s={M.OUT.length+' sortie'+(M.OUT.length>1?'s':'')}/>
+      <FinKpi t="🎯 Fin du mois prévue" v={solde ? fk$(M.fin) : '—'} c={solde ? coulS(M.fin) : undefined} s={mois.filter((x,i)=>i>decal).map(x=>nomMois(x.m).split(' ')[0]+' '+(solde ? fk$(x.fin) : '—')).join(' · ')}/>
+      <FinKpi t="🧾 TPS/TVQ" s={taxes.length ? taxes.map(t=>(t.enCours ? 'à date' : 'dû le '+cvFmtDay(t.du))).join(' · ') : 'lecture…'}>
+        <b style={{fontSize:19,fontVariantNumeric:'tabular-nums',color:'var(--warning)'}}>{taxes.length ? taxes.map(t=>fk$(t.net)).join(' + ') : '—'}</b></FinKpi>
     </div>
-    <div className="card" style={{margin:0}}>
-      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><div className="fh" style={{fontSize:15}}>📅 Prévision du compte — semaine par semaine</div>
-        <button className="btn btn-sm" onClick={()=>{ lire(true); window.dispatchEvent(new Event('crm-rafraichir')); }}>⟳ Mettre à jour</button></div>
-      {!solde && <div className="muted" style={{fontSize:12.5,margin:'4px 0'}}>Entre ton solde de banque (en haut à gauche) pour que la colonne « Solde prévu » parte du bon montant.</div>}
-      <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:13,marginTop:6}}>
-        <thead><tr style={{textAlign:'left',color:'var(--muted)',fontSize:12}}><th style={{padding:'4px 6px'}}>Semaine</th><th style={{padding:'4px 6px',textAlign:'right'}}>Rentre</th><th style={{padding:'4px 6px',textAlign:'right'}}>Sort</th><th style={{padding:'4px 6px',textAlign:'right'}}>Solde prévu</th></tr></thead>
-        <tbody>{semaines.map((s,i)=><React.Fragment key={s.a}>
-          <tr onClick={()=>setOuv(o=>({...o, [s.a]:!o[s.a]}))} style={{cursor:'pointer',borderTop:'1px solid var(--border)'}}>
-            <td style={{padding:'6px'}}>{ouv[s.a] ? '▾' : '▸'} {i===0 ? 'Cette semaine' : 'Sem. du '+cvFmtDay(s.a)} <span className="muted" style={{fontSize:11.5}}>({s.in.length+s.out.length})</span></td>
-            <td style={{padding:'6px',textAlign:'right',color:'var(--success)'}}>{s.tin ? '+'+cvMoney(s.tin) : '—'}</td><td style={{padding:'6px',textAlign:'right',color:'var(--danger)'}}>{s.tout ? '−'+cvMoney(s.tout) : '—'}</td>
-            <td style={{padding:'6px',textAlign:'right'}}><b style={{color:solde ? coulS(s.solde) : 'var(--muted)'}}>{solde ? cvMoney(s.solde) : '—'}</b></td></tr>
-          {ouv[s.a] && <tr><td colSpan={4} style={{padding:'0 6px 8px 22px'}}>
-            {[...s.in.map(x=>({...x, sens:1})), ...s.out.map(x=>({...x, sens:-1}))].sort((a,b)=>String(a.quand).localeCompare(String(b.quand))).map((x,k)=><div key={k} style={{display:'grid',gridTemplateColumns:'70px 1fr auto',gap:8,padding:'3px 0',borderBottom:'1px dashed var(--border)',fontSize:12.5}}>
-              <span className="muted">{cvFmtDay(x.quand)}</span><span><b>{x.qui}</b> — {x.pourquoi}{x.note ? <span className="muted"> · {x.note}</span> : null}</span>
-              <b style={{color:x.sens>0 ? 'var(--success)' : 'var(--danger)',fontVariantNumeric:'tabular-nums'}}>{x.sens>0 ? '+' : '−'}{cvMoney(x.m)}</b></div>)}
-            {!s.in.length && !s.out.length && <div className="muted" style={{fontSize:12.5}}>Rien de prévu.</div>}</td></tr>}
-        </React.Fragment>)}</tbody></table></div>
-      <div className="muted" style={{fontSize:11.5,marginTop:6}}>Rentre : factures envoyées pas payées, à la date prévue selon le contracteur (CRS 60 à 90 jours, Payne / Ascension / particuliers 30 jours). Sort : paie estimée (jeudi), dépenses fixes, TPS/TVQ. Pas encore dedans : comptes fournisseurs.</div>
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:8,alignItems:'stretch'}}>
+      <FinCol titre="📥 Ce qui rentre" tot={M.tin} sens={1}>{M.IN.length ? M.IN.map((x,i)=><FinLigne key={i} x={x} sens={1}/>) : <div className="muted" style={{fontSize:12.5}}>Rien de prévu ce mois-là.</div>}
+        <div className="muted" style={{fontSize:11,marginTop:4}}>Factures envoyées pas payées · CRS 60–90 j, Payne / Ascension / particuliers 30 j.</div></FinCol>
+      <FinCol titre="📤 Ce qui sort" tot={M.tout} sens={-1} action={<button className="btn btn-sm" style={{padding:'0 7px',fontSize:11.5,marginLeft:6}} title="Ajouter une dépense fixe (chaque mois)" onClick={()=>setNvFixe({nom:'', m:'', jour:'1', note:''})}>+ fixe</button>}>
+        {nvFixe && <div style={{display:'grid',gridTemplateColumns:'1fr 80px 48px',gap:4,margin:'2px 0 6px'}}>
+          <input placeholder="À qui" value={nvFixe.nom} onChange={e=>setNvFixe({...nvFixe, nom:e.target.value})}/><input type="number" step="0.01" placeholder="$" value={nvFixe.m} onChange={e=>setNvFixe({...nvFixe, m:e.target.value})}/><input type="number" min="1" max="28" title="Jour du mois" value={nvFixe.jour} onChange={e=>setNvFixe({...nvFixe, jour:e.target.value})}/>
+          <input placeholder="Pourquoi" style={{gridColumn:'1 / 3'}} value={nvFixe.note} onChange={e=>setNvFixe({...nvFixe, note:e.target.value})}/>
+          <div style={{display:'flex',gap:3}}><button className="btn btn-sm btn-p" style={{padding:'0 6px'}} disabled={occ || !nvFixe.nom.trim() || !cvNum(nvFixe.m)} onClick={async()=>{ await ecrire(nvFixe.row ? nvFixe : null, ['fixe', nvFixe.nom.trim(), String(cvNum(nvFixe.m)), String(nvFixe.jour||1), nvFixe.note.trim()]); setNvFixe(null); }}>OK</button><button className="btn btn-sm" style={{padding:'0 6px'}} onClick={()=>setNvFixe(null)}>✕</button></div></div>}
+        {M.OUT.map((x,i)=><div key={i} onClick={x.paie ? ()=>setVoirPaie(!voirPaie) : x.fixe ? ()=>setNvFixe({row:x.fixe.row, nom:x.fixe.nom, m:String(x.fixe.montant), jour:x.fixe.jour, note:x.fixe.note}) : undefined} style={{cursor:(x.paie||x.fixe) ? 'pointer' : 'default'}} title={x.paie ? 'Voir le détail par gars' : x.fixe ? 'Modifier' : ''}><FinLigne x={x} sens={-1}/>
+          {x.paie && voirPaie && paie && <div style={{margin:'2px 0 6px 52px',fontSize:11.5}}>{paie.lignes.map(g=><div key={g.nom} style={{display:'flex',gap:6}}><span style={{flex:1}}>{g.nom}{g.source!=='dossier' ? ' *' : ''}</span><span className="muted">{String(g.h).replace('.',',')} h × {cvMoney(g.coutH)}</span><b>{fk$(g.cout)}</b></div>)}
+            <div className="muted">Heures : moyenne des semaines {paie.sems.join(', ')} · coût réel de chaque gars (dossier de paie, taux CCQ électricien commercial){paie.lignes.some(g=>g.source!=='dossier') ? ' · * taux de référence' : ''}</div></div>}</div>)}
+        {!M.OUT.length && <div className="muted" style={{fontSize:12.5}}>Rien de prévu.</div>}
+        {!fixes.length && <div className="muted" style={{fontSize:11,marginTop:4}}>Ajoute tes dépenses fixes (loyer, camions, assurances…) avec « + fixe ».</div>}</FinCol>
+      <FinCol titre="📈 Projets (4 derniers mois)" tot={null} action={<span className="muted" style={{marginLeft:'auto',fontSize:12}}>{rentTot.fac ? 'marge '+Math.round(rentTot.profit/rentTot.fac*100)+' %' : ''}</span>}>
+        {!pts ? <div className="muted" style={{fontSize:12.5}}>Lecture de PunchPro…</div> : rent.slice(0,30).map(x=><div key={x.c.code+x.j.id} style={{display:'grid',gridTemplateColumns:'1fr auto auto',gap:8,padding:'3px 0',borderBottom:'1px dashed var(--border)',fontSize:12.5,alignItems:'baseline'}}
+            title={'Facturé '+cvMoney(x.fac)+' · '+String(x.h).replace('.',',')+' h · '+(x.tauxFac!=null ? cvMoney(x.tauxFac)+'/h net (vs 110 $)' : 'aucune heure punchée')}>
+          <span style={{minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{x.c.code!=='PART' && <b style={{color:'var(--accent)'}}>{x.c.code} </b>}{cvTitreJob(x.j)}</span>
+          <b style={{color:x.profit<0 ? 'var(--danger)' : 'var(--success)',fontVariantNumeric:'tabular-nums'}}>{fk$(x.profit)}</b><span className="muted" style={{minWidth:38,textAlign:'right'}}>{x.marge} %</span></div>)}
+        <div className="muted" style={{fontSize:11,marginTop:4}}>Profit = facturé − matériel − heures × (coût réel du gars + équipement). Reste à facturer sur les PO : <b>{fk$(aVenir.reduce((t,x)=>t+x.reste,0))}</b> ({aVenir.length} projets).</div></FinCol>
     </div>
-    <div className="card" style={{margin:0}}>
-      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><div className="fh" style={{fontSize:15}}>🔁 Dépenses fixes (chaque mois)</div>
-        {!nvFixe && <button className="btn btn-sm" onClick={()=>setNvFixe({nom:'', m:'', jour:'1', note:''})}>+ Ajouter</button>}</div>
-      {nvFixe && <div style={{display:'grid',gridTemplateColumns:'2fr 1fr 70px 2fr auto',gap:6,margin:'6px 0',alignItems:'center'}}>
-        <input placeholder="À qui (ex. Assurances Essor)" value={nvFixe.nom} onChange={e=>setNvFixe({...nvFixe, nom:e.target.value})}/><input type="number" step="0.01" placeholder="Montant" value={nvFixe.m} onChange={e=>setNvFixe({...nvFixe, m:e.target.value})}/>
-        <input type="number" min="1" max="28" title="Jour du mois" value={nvFixe.jour} onChange={e=>setNvFixe({...nvFixe, jour:e.target.value})}/><input placeholder="Pourquoi (ex. assurance responsabilité)" value={nvFixe.note} onChange={e=>setNvFixe({...nvFixe, note:e.target.value})}/>
-        <div style={{display:'flex',gap:4}}><button className="btn btn-sm btn-p" disabled={occ || !nvFixe.nom.trim() || !cvNum(nvFixe.m)} onClick={async()=>{ await ecrire(nvFixe.row ? nvFixe : null, ['fixe', nvFixe.nom.trim(), String(cvNum(nvFixe.m)), String(nvFixe.jour||1), nvFixe.note.trim()]); setNvFixe(null); }}>OK</button><button className="btn btn-sm" onClick={()=>setNvFixe(null)}>✕</button></div></div>}
-      {!fixes.length && !nvFixe && <div className="muted" style={{fontSize:12.5}}>Aucune dépense fixe encore. Ajoute loyer, camions, assurances, téléphones… (montant et jour du mois).</div>}
-      {fixes.map(x=><div key={x.row} onClick={()=>setNvFixe({row:x.row, nom:x.nom, m:String(x.montant), jour:x.jour, note:x.note})} style={{display:'flex',gap:8,padding:'4px 0',borderBottom:'1px dashed var(--border)',fontSize:13,cursor:'pointer'}} title="Cliquer pour modifier">
-        <span style={{flex:1}}><b>{x.nom}</b>{x.note ? <span className="muted"> — {x.note}</span> : null}</span><span className="muted">le {x.jour}</span><b>{cvMoney(x.montant)}</b></div>)}
-      {fixes.length>0 && <div style={{textAlign:'right',fontSize:13,marginTop:4}}>Total par mois : <b>{cvMoney(fixes.reduce((t,x)=>t+x.montant,0))}</b></div>}
-    </div>
-    {paie && <div className="card" style={{margin:0}}><div className="fh" style={{fontSize:15}}>👷 Coût de la paie par semaine (estimé)</div>
-      <div className="muted" style={{fontSize:12}}>Heures : moyenne des semaines confirmées {paie.sems.join(', ')}. Coût de l'heure : le « coût global employeur » de chaque gars, calculé par la paie du CRM à partir de son dossier (taux CCQ électricien commercial de sa classe + vacances + avantages + charges).</div>
-      {paie.lignes.map(x=><div key={x.nom} style={{display:'flex',gap:8,padding:'3px 0',borderBottom:'1px dashed var(--border)',fontSize:13}}><span style={{flex:1}}>{x.nom}{x.source!=='dossier' && <span className="muted" style={{fontSize:11.5}}> · dossier introuvable, taux de référence</span>}</span><span className="muted">{String(x.h).replace('.',',')} h × {cvMoney(x.coutH)}</span><b>{cvMoney(x.cout)}</b></div>)}
-      <div style={{textAlign:'right',fontSize:13,marginTop:4}}>Total : <b>{cvMoney(paie.total)}</b> / semaine</div></div>}
-    <div className="card" style={{margin:0}}><div className="fh" style={{fontSize:15}}>📈 Rentabilité par projet <span className="muted" style={{fontSize:12,fontWeight:400}}>(projets facturés depuis 4 mois)</span></div>
-      <div className="muted" style={{fontSize:12}}>Profit = facturé − matériel − heures PunchPro × (coût réel du gars + {cvMoney(THOR_EQUIP_H)}/h d'équipement). Avant les frais fixes. « $/h net » = (facturé − matériel) ÷ heures — à comparer à ton 110 $/h.</div>
-      {!pts ? <div className="muted" style={{fontSize:12.5}}>Lecture de PunchPro…</div> : !rent.length ? <div className="muted" style={{fontSize:12.5}}>Aucun projet facturé récemment.</div> :
-      <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12.5,marginTop:6}}>
-        <thead><tr style={{textAlign:'right',color:'var(--muted)',fontSize:11.5}}><th style={{textAlign:'left',padding:'4px 6px'}}>Projet</th><th>Facturé</th><th>Matériel</th><th>Heures</th><th>Main-d'œuvre</th><th>Profit</th><th>Marge</th><th style={{padding:'4px 6px'}}>$/h net</th></tr></thead>
-        <tbody>{rent.slice(0,40).map(x=><tr key={x.c.code+x.j.id} style={{borderTop:'1px solid var(--border)',textAlign:'right'}}>
-          <td style={{textAlign:'left',padding:'5px 6px'}}>{x.c.code!=='PART' && <b style={{color:'var(--accent)'}}>{x.c.code} </b>}{cvTitreJob(x.j)}</td><td>{cvMoney(x.fac)}</td><td>{x.mat ? cvMoney(x.mat) : '—'}</td><td>{x.h ? String(x.h).replace('.',',') : <span style={{color:'var(--warning)'}} title="Aucune heure punchée trouvée">0</span>}</td><td>{x.mo ? cvMoney(x.mo) : '—'}</td>
-          <td><b style={{color:x.profit<0 ? 'var(--danger)' : 'var(--success)'}}>{cvMoney(x.profit)}</b></td><td>{x.marge!=null ? x.marge+' %' : '—'}</td><td style={{padding:'5px 6px',color:x.tauxFac!=null && x.tauxFac<110 ? 'var(--warning)' : undefined}}>{x.tauxFac!=null ? cvMoney(x.tauxFac) : '—'}</td></tr>)}</tbody></table></div>}
-    </div>
-    {aVenir.length>0 && <div className="card" style={{margin:0}}><div className="fh" style={{fontSize:15}}>🧾 Reste à facturer sur les PO</div>
-      {aVenir.slice(0,40).map(x=><div key={x.c.code+x.j.id} style={{display:'flex',gap:8,padding:'4px 0',borderBottom:'1px dashed var(--border)',fontSize:13}}><span style={{flex:1}}><b style={{color:'var(--accent)'}}>{x.c.code} </b>{cvTitreJob(x.j)} <span className="muted">· {x.j.po}{(x.j.posLies||[]).length ? ' + '+x.j.posLies.join(', ') : ''}</span></span>
-        <span className="muted">PO {cvMoney(x.po)} · facturé {cvMoney(x.fac)}</span><b>{cvMoney(x.reste)}</b></div>)}</div>}
   </div>; }
 function ComptabiliteView({cfg, cfgRep, refreshKey, contacts, toast, isDesktop, onglet0}){
   const estGL = k => GL_ONGLETS.some(x=>x[0]===k);
