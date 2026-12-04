@@ -334,7 +334,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v751';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v752';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -18260,11 +18260,10 @@ function CvResumePassages({c, j, blocs, today, cfg}){
   // ce que les gars ont laissé (PunchPro) + photos de l'agenda, par passage
   const detail = e => { const lignes = (pts||[]).filter(p=>topoMatch(p, e, j));
     const parGars = {}; lignes.filter(p=>p.type!=='depot' && p.heures>0).forEach(p=>{ parGars[p.nom] = (parGars[p.nom]||0) + p.heures; });
-    const notes = lignes.filter(p=>String(p.note||'').trim()).map(p=>({qui:p.nom, txt:String(p.note).replace(/\s*\[via [^\]]*\]/g,'').trim(), n10:topoNote10(p.note)})).filter(x=>x.txt);
-    const photos = []; const vu = new Set();
-    (e.attachments||[]).filter(a=>a.fileUrl && !topoEstVocal(a.title, a.mimeType) && estImage(a.title, a.mimeType)).forEach(a=>{ const d = driveLienId(a.fileUrl); if(d && !vu.has(d.id)){ vu.add(d.id); photos.push({id:d.id, nom:a.title}); } });
-    lignes.forEach(p=>topoFichiers(p).filter(f=>!topoEstVocal(f.nom) && estImage(f.nom)).forEach(f=>{ const d = driveLienId(f.url); if(d && !vu.has(d.id)){ vu.add(d.id); photos.push({id:d.id, nom:f.nom}); } }));
-    return {parGars, notes, photos}; };
+    // v752 : seulement le bilan de fin de journée des gars (pointage avec des heures) — pas les AP / dépôts (stock), pas de photos de passage
+    const notes = lignes.filter(p=>p.type!=='depot' && p.heures>0 && String(p.note||'').trim()).map(p=>{ const brut = String(p.note).replace(/\s*\[via [^\]]*\]/g,'').trim();
+      return {qui:p.nom, n10:topoNote10(brut), txt:brut.replace(/^bilan de la job\s*:\s*\d{1,2}(?:[.,]\d)?\s*(?:\/|sur)\s*10\s*\.?\s*/i,'').trim()}; }).filter(x=>x.txt || x.n10!=null);
+    return {parGars, notes, photos:[]}; };
   const bl = (blocs||[]);
   const basc = k => setExclus(x=>{ const n = new Set(x); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const passagesInclus = [...evs.map(e=>({k:'e'+e.id, e, date:e.day, etape:e.phase||'', gars:(e.crew||[]).join(', '), fait:e.day<=today, d:detail(e), ma:R.note(j.id, e.id)})), ...ajouts.map((a,i)=>({k:'a'+i, date:a.date, etape:'', fait:a.date<=today, texte:a.texte, manuel:true}))]
@@ -18287,13 +18286,15 @@ function CvResumePassages({c, j, blocs, today, cfg}){
         +(x.fait ? '<span class="ok">Fait</span>' : '<span class="pr">Prévu</span>')+'</div>'
         +(x.manuel ? '<div class="tx">'+e(x.texte)+'</div>' : '')
         +(gars ? '<div class="eq"><b>Équipe :</b> '+gars+'</div>' : '')
-        +d.notes.map(n=>'<div class="ng"><b>'+e(n.qui)+' :</b> '+e(avecNotes10 ? n.txt : n.txt.replace(/\s*·?\s*\d{1,2}(?:[.,]\d)?\s*(?:\/|sur)\s*10\b/ig,''))+'</div>').join('')
+        +d.notes.filter(n=>n.txt).map(n=>'<div class="ng"><b>'+e(n.qui)+' :</b> '+e(n.txt)+'</div>').join('')
         +(x.ma ? '<div class="ma"><b>Saran Électrique :</b> '+e(x.ma)+'</div>' : '')
         +(avecPhotos && d.photos.length ? '<div class="ph-g">'+d.photos.slice(0,8).map(p=>img(p.id)).join('')+'</div>' : '')
         +'</section>'; };
-    const bls = blocsInclus.map(b=>{ const ph = (b.pj||[]).filter(f=>f.id && estImage(f.nom, f.mime));
+    const estVideo = (nom, mime) => /^video\//.test(mime||'') || /\.(mov|mp4|m4v|avi|webm|3gp)$/i.test(nom||'');
+    const vid = f => '<a class="vid" href="https://drive.google.com/file/d/'+encodeURIComponent(f.id)+'/view" target="_blank"><img src="https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w700" alt="" onerror="this.style.display=\'none\'"><span>▶ Voir la vidéo</span></a>';
+    const bls = blocsInclus.map(b=>{ const ph = (b.pj||[]).filter(f=>f.id && (estImage(f.nom, f.mime) || estVideo(f.nom, f.mime)));
       return '<div class="bl'+(/r[ée]gl/i.test(b.statut||'')?' r':'')+'"><b>'+e(b.type||'Blocage')+'</b>'+(b.date ? ' <span class="m">('+e(/^\d{4}-\d{2}-\d{2}/.test(b.date) ? cvFmtDay(String(b.date).slice(0,10)) : b.date)+')</span>' : '')+(b.statut ? ' <span class="st">'+e(b.statut)+'</span>' : '')
-        +(b.description ? '<div>'+e(b.description)+'</div>' : '')+(b.regle ? '<div class="m">Réglé : '+e(b.regle)+'</div>' : '')+(avecPhotos && ph.length ? '<div class="ph-g">'+ph.slice(0,6).map(p=>img(p.id)).join('')+'</div>' : '')+'</div>'; }).join('');
+        +(b.description ? '<div>'+e(b.description)+'</div>' : '')+(b.regle ? '<div class="m">Réglé : '+e(b.regle)+'</div>' : '')+(avecPhotos && ph.length ? '<div class="ph-g">'+ph.slice(0,6).map(p=>estVideo(p.nom, p.mime) ? vid(p) : img(p.id)).join('')+'</div>' : '')+'</div>'; }).join('');
     const gen = R.note(j.id, 'general');
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Rapport de chantier — '+e(titreJob)+'</title><style>'
       +'*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,Helvetica,sans-serif;margin:24px;color:#1d2330}'
@@ -18305,6 +18306,7 @@ function CvResumePassages({c, j, blocs, today, cfg}){
       +'.n10{color:#fff;border-radius:10px;padding:2px 8px;font-weight:800;font-size:11px}.ok{margin-left:auto;background:#43a047;color:#fff;border-radius:10px;padding:2px 8px;font-weight:800;font-size:11px}.pr{margin-left:auto;background:#e3e6ea;color:#5b6472;border-radius:10px;padding:2px 8px;font-weight:800;font-size:11px}'
       +'.eq,.ng,.tx{font-size:12.5px;margin:3px 0}.ma{font-size:12.5px;margin:6px 0 2px;background:#eef6ff;border-left:3px solid #1e88e5;padding:5px 8px;border-radius:4px;white-space:pre-wrap}.m{color:#8a8f98}'
       +'.ph-g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}.ph-g img{width:100%;height:120px;object-fit:cover;border-radius:6px;border:1px solid #e3e6ea}'
+      +'.vid{position:relative;display:block;min-height:120px;background:#1d2330;border-radius:6px;text-decoration:none}.vid span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(242,107,29,.95);color:#fff;font-weight:800;font-size:12px;padding:6px 10px;border-radius:20px;white-space:nowrap}'
       +'.bl{border:1.5px solid #f3c7c5;border-left:5px solid #e53935;border-radius:10px;padding:8px 12px;margin:0 0 8px;font-size:12.5px;page-break-inside:avoid}.bl.r{border-color:#cfe8d1;border-left-color:#43a047}.st{background:#fb8c00;color:#fff;border-radius:10px;padding:1px 7px;font-size:10.5px;font-weight:800}.bl.r .st{background:#43a047}'
       +'.barre{padding:8px 0}.btn{font-size:14px;padding:7px 16px;cursor:pointer;background:#f26b1d;color:#fff;border:none;border-radius:8px;font-weight:700}'
       +'.pied{margin-top:14px;font-size:11px;color:#8a8f98;text-align:center}@media print{.barre{display:none}body{margin:10mm}}</style></head><body>'
@@ -18323,7 +18325,7 @@ function CvResumePassages({c, j, blocs, today, cfg}){
       <div style={{display:'flex',gap:6}}><button className="btn btn-sm btn-p" onClick={apercu}>Aperçu PDF</button><button className="btn btn-sm" onClick={()=>setOuv(false)}>Fermer</button></div></div>
     <div style={{display:'flex',gap:12,flexWrap:'wrap',fontSize:12.5}}>
       <label style={{display:'flex',gap:5,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={avecNotes10} onChange={e=>setAvecNotes10(e.target.checked)}/> Notes /10 des gars</label>
-      <label style={{display:'flex',gap:5,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={avecPhotos} onChange={e=>setAvecPhotos(e.target.checked)}/> Photos</label></div>
+      <label style={{display:'flex',gap:5,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={avecPhotos} onChange={e=>setAvecPhotos(e.target.checked)}/> Photos et vidéos des blocages</label></div>
     <div style={{fontSize:12,fontWeight:800,textTransform:'uppercase',color:'var(--muted)'}}>Résumé de la job (en haut du rapport)</div>
     <CvNoteRapport R={R} job={j.id} passage="general" placeholder="Comment le chantier s'est déroulé, ce qui a bien été, ce qu'on peut améliorer ensemble…"/>
     <div style={{fontSize:12,fontWeight:800,textTransform:'uppercase',color:'var(--muted)'}}>Passages</div>
