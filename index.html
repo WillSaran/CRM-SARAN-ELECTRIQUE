@@ -334,7 +334,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v763';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v764';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -21770,14 +21770,74 @@ function finCodeClient(f){ const c = String(f.client||''), n = cvNorm(c);
 const finPlus = (iso, j) => { const d = new Date(iso+'T12:00:00'); d.setDate(d.getDate()+j); return localDateStr(d); };
 const finLundi = iso => { const d = new Date(iso+'T12:00:00'), w = (d.getDay()+6)%7; d.setDate(d.getDate()-w); return localDateStr(d); };
 /* composants de la vue Finances (hors du composant, sinon les champs perdent le focus à chaque touche) */
-const fk$ = v => cvMoney(v).replace(/,\d\d(?=\s*\$)/,'');   // sans les cents, pour que ça reste compact
-const FinKpi = ({t, v, s, c, onClick, children}) => <div className="card" onClick={onClick} style={{margin:0,padding:'8px 12px',cursor:onClick?'pointer':'default',minWidth:0}}><div className="muted" style={{fontSize:11.5,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{t}</div>{children || <b style={{fontSize:19,color:c,fontVariantNumeric:'tabular-nums'}}>{v}</b>}{s && <div className="muted" style={{fontSize:11,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{s}</div>}</div>;
-const FinLigne = ({x, sens}) => <div style={{display:'grid',gridTemplateColumns:'46px 1fr auto',gap:6,padding:'3px 0',borderBottom:'1px dashed var(--border)',fontSize:12.5,alignItems:'baseline'}}>
-  <span className="muted">{cvFmtDay(x.quand)}</span><span style={{minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={x.qui+' — '+x.quoi+(x.note ? ' · '+x.note : '')}><b style={{color:x.retard ? 'var(--danger)' : undefined}}>{x.qui}</b> <span className="muted">{x.quoi}{x.note ? ' · '+x.note : ''}</span></span>
+const fk$ = v => cvMoney(v).replace(/,\d\d(?=\s*\$)/,'');
+const FIN_CSS = `
+.fin{display:grid;gap:12px}
+.fin-anim{animation:finUp .45s cubic-bezier(.2,.8,.2,1) both}
+@keyframes finUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.fin-tete{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.fin-mois{position:relative;display:grid;grid-template-columns:repeat(3,1fr);background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:3px;min-width:min(420px,100%)}
+.fin-mois-b{position:relative;z-index:1;background:none;border:0;color:var(--muted);padding:6px 14px;border-radius:9px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px;font:inherit;font-size:13px;transition:color .25s}
+.fin-mois-b small{font-size:11px;font-weight:700;opacity:.9}
+.fin-mois-b.on{color:var(--text);font-weight:700}
+.fin-mois-ind{position:absolute;top:3px;left:3px;bottom:3px;width:calc((100% - 6px)/3);background:var(--bg2);border-radius:9px;box-shadow:0 1px 6px rgba(0,0,0,.18);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.fin-hero{background:linear-gradient(135deg,rgba(var(--accent-rgb),.10),transparent 60%),var(--bg2);border:1px solid var(--border2);border-radius:16px;padding:16px 18px}
+.fin-phrase{font-size:15px;color:var(--muted)}
+.fin-gros{font-family:var(--font-head);font-size:clamp(30px,5vw,44px);font-weight:800;line-height:1.1;margin:2px 0;font-variant-numeric:tabular-nums;transition:color .4s}
+.fin-sous{font-size:13px;color:var(--muted)}
+.fin-avert{font-size:13px;color:var(--warning)}
+.fin-flux{display:flex;align-items:stretch;gap:8px;margin-top:14px;flex-wrap:wrap}
+.fin-op{align-self:center;font-size:20px;font-weight:800;color:var(--muted)}
+.fin-etape{flex:1 1 140px;min-width:0;background:var(--bg3);border-radius:12px;padding:9px 12px}
+.fin-etape .t{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fin-etape .v{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}
+.fin-track{height:6px;background:var(--bg4);border-radius:4px;margin-top:6px;overflow:hidden}
+.fin-track i{display:block;height:100%;border-radius:4px;transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.fin-lien{font-size:11.5px;color:var(--accent);cursor:pointer;display:inline-block;margin-top:4px}
+.fin-edit{display:flex;gap:4px;margin-top:4px}.fin-edit input{min-width:0;width:100%}
+.fin-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.fin-carte{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:13px 14px;display:flex;flex-direction:column;gap:8px;transition:border-color .2s, transform .2s, box-shadow .2s}
+.fin-carte:hover{border-color:var(--border2);transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.fin-carte h3{margin:0;font-size:14.5px;display:flex;align-items:center;gap:6px}
+.fin-expl{font-size:12px;color:var(--muted);line-height:1.35;margin-top:-4px}
+.fin-total{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.fin-badge{margin-left:auto;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--bg3)}
+.fin-barre{display:grid;gap:3px}
+.fin-barre .l{display:flex;gap:8px;font-size:12.5px;align-items:baseline}.fin-barre .l span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fin-barre .n{font-size:11px;color:var(--muted)}
+.fin-det{display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s ease}.fin-det.on{grid-template-rows:1fr}.fin-det>div{overflow:hidden}
+.fin-voir{background:none;border:0;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;padding:0;text-align:left}
+.fin-pied{font-size:11px;color:var(--muted);margin-top:auto;padding-top:4px;border-top:1px dashed var(--border)}
+.fin-vide{font-size:12.5px;color:var(--muted)}
+.fin-ligne{display:grid;grid-template-columns:46px 1fr auto;gap:6px;padding:4px 0;border-bottom:1px dashed var(--border);font-size:12.5px;align-items:baseline}
+.fin-ligne span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fin-paie{margin:2px 0 6px 52px;font-size:11.5px;display:grid;gap:1px}.fin-paie>div:not(.muted){display:flex;gap:6px}.fin-paie>div>span:first-child{flex:1}
+.fin-fixe{display:grid;grid-template-columns:1fr 90px 52px;gap:4px;margin-top:6px}.fin-fixe input:nth-child(4){grid-column:1/2}
+.fin-taxe{background:var(--bg3);border-radius:10px;padding:8px 10px;font-size:12.5px;display:grid;gap:2px}
+.fin-taxe-l{display:flex;justify-content:space-between;gap:8px}.fin-taxe-l b{font-size:15px}
+`;
+function FinCompte({v}){ const [x,setX]=useState(0), prec=useRef(0);
+  useEffect(()=>{ const de = prec.current, a = v||0, t0 = performance.now(), D = 700; let raf;
+    const pas = t => { const k = Math.min(1, (t-t0)/D), e = 1-Math.pow(1-k, 3); setX(de + (a-de)*e); if(k<1) raf = requestAnimationFrame(pas); else prec.current = a; };
+    raf = requestAnimationFrame(pas); return ()=>cancelAnimationFrame(raf); },[v]);
+  return <>{fk$(Math.round(x))}</>; }
+const FinEtape = ({titre, v, c, w, signe, children}) => <div className="fin-etape"><div className="t">{titre}</div><div className="v" style={{color:c}}>{signe}<FinCompte v={Math.abs(v||0)}/>{v<0 && !signe ? ' (négatif)' : ''}</div>
+  <div className="fin-track"><i style={{width:Math.max(2, Math.min(100, (w||0)*100))+'%', background:c}}/></div>{children}</div>;
+const FinBarre = ({lib, v, max, c, note}) => <div className="fin-barre"><div className="l"><span title={lib}>{lib}</span><b style={{color:c,fontVariantNumeric:'tabular-nums'}}>{fk$(v)}</b></div>
+  <div className="fin-track" style={{marginTop:0}}><i style={{width:Math.max(2, Math.min(100, Math.abs(v)/Math.max(1,max)*100))+'%', background:c}}/></div>{note ? <div className="n">{note}</div> : null}</div>;
+const FinLigne = ({x, sens}) => <div className="fin-ligne"><span className="muted">{cvFmtDay(x.quand)}</span><span title={x.qui+' — '+x.quoi+(x.note ? ' · '+x.note : '')}><b style={{color:x.retard ? 'var(--danger)' : undefined}}>{x.qui}</b> <span className="muted">{x.quoi}{x.note ? ' · '+x.note : ''}</span></span>
   <b style={{color:sens>0 ? 'var(--success)' : 'var(--danger)',fontVariantNumeric:'tabular-nums'}}>{sens>0 ? '+' : '−'}{fk$(x.m)}</b></div>;
-const FinCol = ({titre, tot, sens, children, action}) => <div className="card" style={{margin:0,padding:'8px 12px',display:'flex',flexDirection:'column',minHeight:0,maxHeight:'min(52vh, 460px)'}}>
-  <div style={{display:'flex',alignItems:'baseline',gap:6,marginBottom:4}}><b style={{fontSize:13.5}}>{titre}</b>{tot!=null && <b style={{marginLeft:'auto',color:sens>0 ? 'var(--success)' : sens<0 ? 'var(--danger)' : undefined,fontVariantNumeric:'tabular-nums'}}>{sens>0 ? '+' : sens<0 ? '−' : ''}{fk$(tot)}</b>}{action}</div>
-  <div style={{overflowY:'auto',minHeight:0,flex:1}}>{children}</div></div>;
+function FinCarte({k, i, ic, titre, expl, total, c, signe, badge, resume, detail, pied, ouvrir}){ const [ouv,setOuv]=useState(false); const o = ouv || !!ouvrir;
+  const aDetail = detail && (!Array.isArray(detail) || detail.length>0);
+  return <div key={k} className="fin-carte fin-anim" style={{animationDelay:(i*70)+'ms'}}>
+    <h3><span>{ic}</span>{titre}{badge && <span className="fin-badge" style={{color:/retard/.test(badge) ? 'var(--danger)' : undefined}}>{badge}</span>}</h3>
+    <div className="fin-expl">{expl}</div>
+    <div className="fin-total" style={{color:c}}>{signe}<FinCompte v={Math.abs(total||0)}/>{total<0 ? ' de perte' : ''}</div>
+    <div style={{display:'grid',gap:8}}>{resume}</div>
+    {aDetail && <><button className="fin-voir" onClick={()=>setOuv(!ouv)}>{o ? '▴ Cacher le détail' : '▾ Voir le détail'}</button>
+      <div className={'fin-det'+(o?' on':'')}><div>{detail}</div></div></>}
+    {pied && <div className="fin-pied">{pied}</div>}
+  </div>; }
 function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout sur un écran */
   const d = useClientsData(cfg, refreshKey+'|fin'), couts = useThorCouts(), T = useTaxes(cfg, 0), pts = usePointagesTous(cfg);
   const id = cfg && cfg.memoireJobsSpreadsheetId, auj = localDateStr(new Date());
@@ -21835,47 +21895,65 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
     rent.push({c, j, fac:j.billed, profit, marge:Math.round(profit/j.billed*100), h, tauxFac: h ? arrondi((j.billed-mat)/h) : null}); }));
   rent.sort((a,b)=>String(b.j.last).localeCompare(String(a.j.last)));
   const rentTot = rent.reduce((t,x)=>({fac:t.fac+x.fac, profit:t.profit+x.profit}),{fac:0, profit:0});
-  // ── affichage
+  // ── affichage (v764 : clair en 15 secondes — une phrase, un flux, quatre cartes expliquées, des transitions)
   const coulS = v => v<0 ? 'var(--danger)' : v<5000 ? 'var(--warning)' : 'var(--success)';
+  const moisCourt = m => new Date(m+'-15T12:00:00').toLocaleDateString('fr-CA', {month:'long'});
+  const groupes = (L, cle) => { const g = {}; L.forEach(x=>{ const k = cle(x); (g[k] = g[k] || {k, m:0, n:0, retard:0}); g[k].m += x.m; g[k].n++; if(x.retard) g[k].retard++; }); return Object.values(g).sort((a,b)=>b.m-a.m); };
+  const entGr = groupes(M.IN, x=>x.qui.length>18 ? 'Particuliers' : (CLIENT_CODES[x.qui] ? x.qui : (/^[A-Z]{2,5}$/.test(x.qui) ? x.qui : 'Particuliers')));
+  const sortGr = [{k:'👷 Paie des gars', m:M.OUT.filter(x=>x.paie).reduce((t,x)=>t+x.m,0), s:(M.OUT.find(x=>x.paie)||{}).quoi||''},
+    {k:'🔁 Dépenses fixes', m:M.OUT.filter(x=>x.fixe).reduce((t,x)=>t+x.m,0), s:fixes.length ? fixes.length+' dépense'+(fixes.length>1?'s':'') : 'aucune entrée encore'},
+    {k:'🧾 Taxes (TPS/TVQ)', m:M.OUT.filter(x=>x.qui==='TPS/TVQ').reduce((t,x)=>t+x.m,0), s:M.OUT.some(x=>x.qui==='TPS/TVQ') ? 'à remettre ce mois-ci' : 'rien à remettre ce mois-ci'}];
+  const maxFlux = Math.max(1, Math.abs(M.debut), M.tin, M.tout, Math.abs(M.fin));
+  const nbRetard = M.IN.filter(x=>x.retard).length;
+  const profitTot = arrondi(rentTot.profit), margeTot = rentTot.fac ? Math.round(rentTot.profit/rentTot.fac*100) : null, maxP = Math.max(1, ...rent.map(x=>Math.abs(x.profit)));
+  const resteFac = arrondi(aVenir.reduce((t,x)=>t+x.reste,0));
   if(!id) return <div className="card muted">Réglages : la feuille « La mémoire — Jobs » n'est pas configurée.</div>;
-  return <div style={{display:'grid',gap:10}}>
-    <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-      <button className="btn btn-sm" disabled={decal<=0} onClick={()=>setDecal(decal-1)}>‹</button>
-      <b style={{fontSize:16,textTransform:'capitalize',minWidth:150,textAlign:'center'}}>{nomMois(M.m)}</b>
-      <button className="btn btn-sm" disabled={decal>=2} onClick={()=>setDecal(decal+1)}>›</button>
-      <span className="muted" style={{fontSize:12}}>{decal===0 ? 'd\'aujourd\'hui à la fin du mois' : 'prévision'}</span>
-      <button className="btn btn-sm" style={{marginLeft:'auto'}} onClick={()=>{ lire(true); window.dispatchEvent(new Event('crm-rafraichir')); }}>⟳ Mettre à jour</button></div>
-    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:8}}>
-      <FinKpi t="🏦 Solde de banque" s={solde ? 'au '+cvFmtDay(solde.jour)+' · cliquer pour changer' : 'clique pour l\'entrer'} onClick={edSolde ? undefined : ()=>setEdSolde({m:solde ? String(solde.montant) : ''})}>
-        {edSolde ? <div style={{display:'flex',gap:4,marginTop:2}} onClick={e=>e.stopPropagation()}><input type="number" step="0.01" autoFocus value={edSolde.m} onChange={e=>setEdSolde({...edSolde, m:e.target.value})} style={{minWidth:0}}/>
-          <button className="btn btn-sm btn-p" disabled={occ} onClick={async()=>{ await ecrire(solde, ['solde','Banque', String(cvNum(edSolde.m)||0), auj, '']); setEdSolde(null); }}>OK</button></div>
-          : <b style={{fontSize:19,fontVariantNumeric:'tabular-nums'}}>{solde ? fk$(solde.montant) : '—'}</b>}</FinKpi>
-      <FinKpi t={decal===0 ? 'Début (aujourd\'hui)' : 'Début du mois'} v={solde ? fk$(M.debut) : '—'}/>
-      <FinKpi t="📥 Rentre" v={'+'+fk$(M.tin)} c="var(--success)" s={M.IN.length+' paiement'+(M.IN.length>1?'s':'')+(M.IN.some(x=>x.retard) ? ' · '+M.IN.filter(x=>x.retard).length+' en retard' : '')}/>
-      <FinKpi t="📤 Sort" v={'−'+fk$(M.tout)} c="var(--danger)" s={M.OUT.length+' sortie'+(M.OUT.length>1?'s':'')}/>
-      <FinKpi t="🎯 Fin du mois prévue" v={solde ? fk$(M.fin) : '—'} c={solde ? coulS(M.fin) : undefined} s={mois.filter((x,i)=>i>decal).map(x=>nomMois(x.m).split(' ')[0]+' '+(solde ? fk$(x.fin) : '—')).join(' · ')}/>
-      <FinKpi t="🧾 TPS/TVQ" s={taxes.length ? taxes.map(t=>(t.enCours ? 'à date' : 'dû le '+cvFmtDay(t.du))).join(' · ') : 'lecture…'}>
-        <b style={{fontSize:19,fontVariantNumeric:'tabular-nums',color:'var(--warning)'}}>{taxes.length ? taxes.map(t=>fk$(t.net)).join(' + ') : '—'}</b></FinKpi>
-    </div>
-    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:8,alignItems:'stretch'}}>
-      <FinCol titre="📥 Ce qui rentre" tot={M.tin} sens={1}>{M.IN.length ? M.IN.map((x,i)=><FinLigne key={i} x={x} sens={1}/>) : <div className="muted" style={{fontSize:12.5}}>Rien de prévu ce mois-là.</div>}
-        <div className="muted" style={{fontSize:11,marginTop:4}}>Factures envoyées pas payées · CRS 60–90 j, Payne / Ascension / particuliers 30 j.</div></FinCol>
-      <FinCol titre="📤 Ce qui sort" tot={M.tout} sens={-1} action={<button className="btn btn-sm" style={{padding:'0 7px',fontSize:11.5,marginLeft:6}} title="Ajouter une dépense fixe (chaque mois)" onClick={()=>setNvFixe({nom:'', m:'', jour:'1', note:''})}>+ fixe</button>}>
-        {nvFixe && <div style={{display:'grid',gridTemplateColumns:'1fr 80px 48px',gap:4,margin:'2px 0 6px'}}>
-          <input placeholder="À qui" value={nvFixe.nom} onChange={e=>setNvFixe({...nvFixe, nom:e.target.value})}/><input type="number" step="0.01" placeholder="$" value={nvFixe.m} onChange={e=>setNvFixe({...nvFixe, m:e.target.value})}/><input type="number" min="1" max="28" title="Jour du mois" value={nvFixe.jour} onChange={e=>setNvFixe({...nvFixe, jour:e.target.value})}/>
-          <input placeholder="Pourquoi" style={{gridColumn:'1 / 3'}} value={nvFixe.note} onChange={e=>setNvFixe({...nvFixe, note:e.target.value})}/>
-          <div style={{display:'flex',gap:3}}><button className="btn btn-sm btn-p" style={{padding:'0 6px'}} disabled={occ || !nvFixe.nom.trim() || !cvNum(nvFixe.m)} onClick={async()=>{ await ecrire(nvFixe.row ? nvFixe : null, ['fixe', nvFixe.nom.trim(), String(cvNum(nvFixe.m)), String(nvFixe.jour||1), nvFixe.note.trim()]); setNvFixe(null); }}>OK</button><button className="btn btn-sm" style={{padding:'0 6px'}} onClick={()=>setNvFixe(null)}>✕</button></div></div>}
-        {M.OUT.map((x,i)=><div key={i} onClick={x.paie ? ()=>setVoirPaie(!voirPaie) : x.fixe ? ()=>setNvFixe({row:x.fixe.row, nom:x.fixe.nom, m:String(x.fixe.montant), jour:x.fixe.jour, note:x.fixe.note}) : undefined} style={{cursor:(x.paie||x.fixe) ? 'pointer' : 'default'}} title={x.paie ? 'Voir le détail par gars' : x.fixe ? 'Modifier' : ''}><FinLigne x={x} sens={-1}/>
-          {x.paie && voirPaie && paie && <div style={{margin:'2px 0 6px 52px',fontSize:11.5}}>{paie.lignes.map(g=><div key={g.nom} style={{display:'flex',gap:6}}><span style={{flex:1}}>{g.nom}{g.source!=='dossier' ? ' *' : ''}</span><span className="muted">{String(g.h).replace('.',',')} h × {cvMoney(g.coutH)}</span><b>{fk$(g.cout)}</b></div>)}
-            <div className="muted">Heures : moyenne des semaines {paie.sems.join(', ')} · coût réel de chaque gars (dossier de paie, taux CCQ électricien commercial){paie.lignes.some(g=>g.source!=='dossier') ? ' · * taux de référence' : ''}</div></div>}</div>)}
-        {!M.OUT.length && <div className="muted" style={{fontSize:12.5}}>Rien de prévu.</div>}
-        {!fixes.length && <div className="muted" style={{fontSize:11,marginTop:4}}>Ajoute tes dépenses fixes (loyer, camions, assurances…) avec « + fixe ».</div>}</FinCol>
-      <FinCol titre="📈 Projets (4 derniers mois)" tot={null} action={<span className="muted" style={{marginLeft:'auto',fontSize:12}}>{rentTot.fac ? 'marge '+Math.round(rentTot.profit/rentTot.fac*100)+' %' : ''}</span>}>
-        {!pts ? <div className="muted" style={{fontSize:12.5}}>Lecture de PunchPro…</div> : rent.slice(0,30).map(x=><div key={x.c.code+x.j.id} style={{display:'grid',gridTemplateColumns:'1fr auto auto',gap:8,padding:'3px 0',borderBottom:'1px dashed var(--border)',fontSize:12.5,alignItems:'baseline'}}
-            title={'Facturé '+cvMoney(x.fac)+' · '+String(x.h).replace('.',',')+' h · '+(x.tauxFac!=null ? cvMoney(x.tauxFac)+'/h net (vs 110 $)' : 'aucune heure punchée')}>
-          <span style={{minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{x.c.code!=='PART' && <b style={{color:'var(--accent)'}}>{x.c.code} </b>}{cvTitreJob(x.j)}</span>
-          <b style={{color:x.profit<0 ? 'var(--danger)' : 'var(--success)',fontVariantNumeric:'tabular-nums'}}>{fk$(x.profit)}</b><span className="muted" style={{minWidth:38,textAlign:'right'}}>{x.marge} %</span></div>)}
-        <div className="muted" style={{fontSize:11,marginTop:4}}>Profit = facturé − matériel − heures × (coût réel du gars + équipement). Reste à facturer sur les PO : <b>{fk$(aVenir.reduce((t,x)=>t+x.reste,0))}</b> ({aVenir.length} projets).</div></FinCol>
+  return <div className="fin">
+    <style>{FIN_CSS}</style>
+    <div className="fin-tete">
+      <div className="fin-mois">{mois.map((x,i)=><button key={x.m} className={'fin-mois-b'+(i===decal?' on':'')} onClick={()=>setDecal(i)}>
+        <span style={{textTransform:'capitalize'}}>{moisCourt(x.m)}</span><small style={{color:solde ? coulS(x.fin) : undefined}}>{solde ? fk$(x.fin) : '—'}</small></button>)}
+        <span className="fin-mois-ind" style={{transform:'translateX('+(decal*100)+'%)'}}/></div>
+      <button className="btn btn-sm" onClick={()=>{ lire(true); window.dispatchEvent(new Event('crm-rafraichir')); }} title="Relire les factures, la paie et les taxes">⟳ Mettre à jour</button></div>
+    <div key={'h'+M.m} className="fin-hero fin-anim">
+      <div className="fin-phrase">{decal===0 ? 'À la fin de ' : 'À la fin de '}<b style={{textTransform:'none'}}>{moisCourt(M.m)}</b>, ton compte devrait être à</div>
+      <div className="fin-gros" style={{color:solde ? coulS(M.fin) : 'var(--muted)'}}>{solde ? <FinCompte v={M.fin}/> : '— $'}</div>
+      {!solde ? <div className="fin-avert">Entre ton solde de banque d'aujourd'hui pour voir la prévision 👇</div>
+        : <div className="fin-sous">{M.fin>=M.debut ? '▲ ' : '▼ '}{fk$(Math.abs(M.fin-M.debut))} {M.fin>=M.debut ? 'de plus' : 'de moins'} qu'{decal===0 ? 'aujourd\'hui' : 'au début du mois'}</div>}
+      <div className="fin-flux">
+        <FinEtape titre={decal===0 ? 'Dans ton compte aujourd\'hui' : 'Au début du mois'} v={M.debut} c="var(--text)" w={Math.abs(M.debut)/maxFlux} signe="">
+          {decal===0 && (edSolde ? <span className="fin-edit" onClick={e=>e.stopPropagation()}><input type="number" step="0.01" autoFocus value={edSolde.m} onChange={e=>setEdSolde({...edSolde, m:e.target.value})} onKeyDown={async e=>{ if(e.key==='Enter'){ await ecrire(solde, ['solde','Banque', String(cvNum(edSolde.m)||0), auj, '']); setEdSolde(null); } if(e.key==='Escape') setEdSolde(null); }} placeholder="Solde"/>
+              <button className="btn btn-sm btn-p" disabled={occ} onClick={async()=>{ await ecrire(solde, ['solde','Banque', String(cvNum(edSolde.m)||0), auj, '']); setEdSolde(null); }}>OK</button></span>
+            : <span className="fin-lien" onClick={()=>setEdSolde({m:solde ? String(solde.montant) : ''})}>{solde ? 'mis à jour le '+cvFmtDay(solde.jour)+' · changer' : '✎ entrer mon solde'}</span>)}</FinEtape>
+        <span className="fin-op">+</span>
+        <FinEtape titre="Va rentrer" v={M.tin} c="var(--success)" w={M.tin/maxFlux} signe="+"/>
+        <span className="fin-op">−</span>
+        <FinEtape titre="Va sortir" v={M.tout} c="var(--danger)" w={M.tout/maxFlux} signe="−"/>
+        <span className="fin-op">=</span>
+        <FinEtape titre={'Fin de '+moisCourt(M.m)} v={M.fin} c={solde ? coulS(M.fin) : 'var(--muted)'} w={Math.abs(M.fin)/maxFlux} signe=""/>
+      </div></div>
+    <div className="fin-grille">
+      <FinCarte k={'e'+M.m} i={0} ic="💰" titre="L'argent qui va rentrer" expl={'Les factures déjà envoyées que tes clients devraient te payer '+(decal===0 ? 'd\'ici la fin du mois' : 'en '+moisCourt(M.m))+'.'} total={M.tin} c="var(--success)" signe="+"
+        badge={nbRetard ? nbRetard+' en retard' : null}
+        resume={entGr.length ? entGr.map(g=><FinBarre key={g.k} lib={(CLIENT_CODES[g.k] || g.k)+(g.n>1 ? ' · '+g.n+' factures' : '')} v={g.m} max={M.tin} c={g.retard ? 'var(--danger)' : 'var(--success)'} note={g.retard ? g.retard+' en retard' : ''}/>) : <div className="fin-vide">Aucun paiement attendu ce mois-là.</div>}
+        detail={M.IN.map((x,i)=><FinLigne key={i} x={x} sens={1}/>)} pied="CRS paie à 60–90 jours · Payne, Ascension et particuliers à 30 jours."/>
+      <FinCarte k={'s'+M.m} i={1} ic="💸" titre="L'argent qui va sortir" expl="Ce que tu vas payer : la paie des gars, tes dépenses fixes et les taxes." total={M.tout} c="var(--danger)" signe="−"
+        resume={sortGr.map(g=><FinBarre key={g.k} lib={g.k} v={g.m} max={Math.max(1, M.tout)} c="var(--danger)" note={g.s}/>)}
+        detail={<>{M.OUT.map((x,i)=><div key={i} onClick={x.paie ? ()=>setVoirPaie(!voirPaie) : x.fixe ? ()=>setNvFixe({row:x.fixe.row, nom:x.fixe.nom, m:String(x.fixe.montant), jour:x.fixe.jour, note:x.fixe.note}) : undefined} style={{cursor:(x.paie||x.fixe) ? 'pointer' : 'default'}}><FinLigne x={x} sens={-1}/>
+            {x.paie && voirPaie && paie && <div className="fin-paie">{paie.lignes.map(g=><div key={g.nom}><span>{g.nom}{g.source!=='dossier' ? ' *' : ''}</span><span className="muted">{String(g.h).replace('.',',')} h × {cvMoney(g.coutH)}</span><b>{fk$(g.cout)}</b></div>)}
+              <div className="muted">Heures : moyenne des 4 dernières semaines · coût réel de chaque gars (dossier de paie, taux CCQ électricien commercial)</div></div>}</div>)}
+          {nvFixe ? <div className="fin-fixe"><input placeholder="À qui (ex. Assurances)" value={nvFixe.nom} onChange={e=>setNvFixe({...nvFixe, nom:e.target.value})}/><input type="number" step="0.01" placeholder="Montant" value={nvFixe.m} onChange={e=>setNvFixe({...nvFixe, m:e.target.value})}/><input type="number" min="1" max="28" title="Jour du mois" value={nvFixe.jour} onChange={e=>setNvFixe({...nvFixe, jour:e.target.value})}/>
+              <input placeholder="Pourquoi" value={nvFixe.note} onChange={e=>setNvFixe({...nvFixe, note:e.target.value})}/><button className="btn btn-sm btn-p" disabled={occ || !nvFixe.nom.trim() || !cvNum(nvFixe.m)} onClick={async()=>{ await ecrire(nvFixe.row ? nvFixe : null, ['fixe', nvFixe.nom.trim(), String(cvNum(nvFixe.m)), String(nvFixe.jour||1), nvFixe.note.trim()]); setNvFixe(null); }}>OK</button><button className="btn btn-sm" onClick={()=>setNvFixe(null)}>✕</button></div>
+            : <button className="btn btn-sm" style={{marginTop:6}} onClick={()=>setNvFixe({nom:'', m:'', jour:'1', note:''})}>+ Ajouter une dépense fixe (loyer, camions, assurances…)</button>}</>}
+        ouvrir={!!nvFixe || voirPaie}/>
+      <FinCarte k={'t'+M.m} i={2} ic="🧾" titre="Les taxes à mettre de côté" expl="La TPS et la TVQ que tu as chargées à tes clients, moins celles que tu as payées sur tes achats. Cet argent-là n'est pas à toi." total={taxes.reduce((t,x)=>t+Math.max(0,x.net),0)} c="var(--warning)" signe=""
+        resume={taxes.length ? taxes.map(t=><div key={t.a} className="fin-taxe"><div><b>{t.enCours ? 'Trimestre en cours' : 'Trimestre passé'}</b><span className="muted"> · {cvFmtDay(t.a)} au {cvFmtDay(t.b)}</span></div>
+            <div className="fin-taxe-l"><span>TPS {fk$(t.tps)} + TVQ {fk$(t.tvq)}</span><b>{fk$(t.net)}</b></div>
+            <div className="muted" style={{fontSize:11.5}}>{t.enCours ? 'accumulé à date — à payer le '+cvFmtDay(t.du)+' '+t.du.slice(0,4) : <span style={{color:'var(--warning)'}}>à payer avant le {cvFmtDay(t.du)} {t.du.slice(0,4)}</span>}</div></div>) : <div className="fin-vide">Lecture des taxes…</div>}/>
+      <FinCarte k={'p'+M.m} i={3} ic="📈" titre="Est-ce que tes projets rapportent ?" expl="Ce qu'il te reste après le matériel et le vrai coût des gars (projets des 4 derniers mois, avant tes frais fixes)." total={profitTot} c={profitTot<0 ? 'var(--danger)' : 'var(--success)'} signe="" badge={margeTot!=null ? 'marge '+margeTot+' %' : null}
+        resume={!pts ? <div className="fin-vide">Lecture de PunchPro…</div> : rent.slice(0,4).map(x=><FinBarre key={x.c.code+x.j.id} lib={(x.c.code!=='PART' ? x.c.code+' ' : '')+cvTitreJob(x.j)} v={x.profit} max={maxP} c={x.profit<0 ? 'var(--danger)' : 'var(--success)'} note={x.marge+' %'+(x.tauxFac!=null ? ' · '+fk$(x.tauxFac)+'/h net' : '')}/>)}
+        detail={rent.slice(4,40).map(x=><FinBarre key={x.c.code+x.j.id} lib={(x.c.code!=='PART' ? x.c.code+' ' : '')+cvTitreJob(x.j)} v={x.profit} max={maxP} c={x.profit<0 ? 'var(--danger)' : 'var(--success)'} note={x.marge+' %'+(x.tauxFac!=null ? ' · '+fk$(x.tauxFac)+'/h net' : '')}/>)}
+        pied={'Encore à facturer sur tes PO : '+fk$(resteFac)+' ('+aVenir.length+' projets) · « $/h net » à comparer à ton 110 $/h.'}/>
     </div>
   </div>; }
 function ComptabiliteView({cfg, cfgRep, refreshKey, contacts, toast, isDesktop, onglet0}){
