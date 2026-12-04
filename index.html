@@ -334,7 +334,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v758';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v759';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -18941,6 +18941,21 @@ function CvTopoChantier({job, cfg}){
 function cvChargeProjet(job, courriels){ const l = (job.po && (courriels||{})[job.po]) || [];
   const c = l.filter(x=>x.de && !/saran/i.test(x.de)).sort((a,b)=>String(a.premier).localeCompare(String(b.premier)))[0];
   return c ? String(c.de).replace(/<[^>]*>/g,'').replace(/"/g,'').trim() : ''; }
+/* v759 : cliquer un PO ouvre le bon de commande (PDF de Jonathan / Odoo) : d'abord dans le dossier du PO, sinon cherché dans le Drive, sinon le dossier, sinon Gmail */
+async function cvOuvrirBonCommande(po, dossier){
+  const ch = String(po||'').replace(/\D/g,''), re = new RegExp('(bon\\s*de\\s*commande|^po\\b|purchase).*'+ch+'|'+String(po).replace(/[^\w]/g,'.?'), 'i');
+  const voir = (id, nom) => APERCU_DRIVE ? APERCU_DRIVE({id, dossier:false, titre:nom}) : window.open(lienDrvF(id), '_blank');
+  try{ if(dossier){ const l = DOS_FICH_CACHE[dossier] || ((await driveFetch('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent("'"+dossier+"' in parents and trashed=false")+'&pageSize=200&fields=files(id,name,mimeType)&supportsAllDrives=true&includeItemsFromAllDrives=true')).files||[]);
+      const f = l.find(x=>/bon\s*de\s*commande/i.test(x.name) && x.name.includes(ch)) || l.find(x=>/bon\s*de\s*commande/i.test(x.name)) || l.find(x=>re.test(x.name));
+      if(f) return voir(f.id, f.name); }
+    if(ch){ const r = await driveFetch('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent("trashed=false and mimeType != 'application/vnd.google-apps.folder' and name contains '"+ch+"'")+'&orderBy=modifiedTime%20desc&pageSize=30&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true');
+      const f = (r.files||[]).find(x=>/bon\s*de\s*commande/i.test(x.name)) || (r.files||[]).find(x=>re.test(x.name)); if(f) return voir(f.id, f.name); }
+  }catch(e){}
+  if(dossier) return APERCU_DRIVE ? APERCU_DRIVE({id:dossier, dossier:true, titre:'Dossier '+po}) : window.open('https://drive.google.com/drive/folders/'+dossier, '_blank');
+  window.open('https://mail.google.com/mail/u/0/#search/'+encodeURIComponent('"'+po+'"'), '_blank'); }
+function CvLienPO({po, dossier, children}){ const [occ,setOcc]=useState(false);
+  return <span role="button" title={'Ouvrir le bon de commande '+po} style={{color:'var(--accent)',fontWeight:700,cursor:'pointer',textDecoration:'underline',textDecorationStyle:'dotted'}}
+    onClick={async e=>{ e.stopPropagation(); setOcc(true); try{ await cvOuvrirBonCommande(po, dossier); }finally{ setOcc(false); } }}>{children||po}{occ ? ' …' : ''}</span>; }
 function ClientJobDetail({job, clients, factures, appels, courriels, achats, facLignes, archives, cfg, registry, events, onChanged, enModal}){
   const [reglees, marquerRegle] = useVerifsReglees(cfg);
   const [ong,setOng]=useState('fiche');   // v565 : en grand, des onglets pour suivre la job
@@ -18948,10 +18963,15 @@ function ClientJobDetail({job, clients, factures, appels, courriels, achats, fac
   const [voirProjet,setVoirProjet]=useState(false);   // v564 : le projet (étapes, blocages, infos) ouvert par-dessus, sans changer de page — comme dans l'agenda
   appels = appels || {parNumero:{}, parFacture:{}};
   const photo = a => 'https://drive.google.com/file/d/'+a.id+'/view';
-  const dosF = useDosFichiers(job && job.reg && job.reg.dossier || '');
+  /* v759 : plusieurs PO pour le même projet — on choisit lequel on regarde (dossier, plans, montant, client, courriels) */
+  const [poSel,setPoSel]=useState(null);
+  const posTous = job ? [job.po, ...(job.posLies||[])].filter(Boolean) : [];
+  const poCour = posTous.includes(poSel) ? poSel : (job && job.po);
+  const regDe = po => !job ? {} : po===job.po ? (job.reg||{}) : ((registry||[]).find(x=>x.po===po) || {});
+  const dosF = useDosFichiers(regDe(poCour).dossier || '');
   const ctxP = {appels, factures, dosF, job};
   if(!job) return <div className="card muted">Clique une job pour voir sa fiche.</div>;
-  const r = job.reg || {};
+  const r = regDe(poCour);
   const today = cvDay(new Date().toISOString());
   const maps = job.address ? 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(job.address+', QC') : '';
   const Row = ({k,children}) => children ? <><div className="muted" style={{fontSize:12.5}}>{k}</div><div style={{fontSize:13.5}}>{children}</div></> : null;
@@ -18972,11 +18992,20 @@ function ClientJobDetail({job, clients, factures, appels, courriels, achats, fac
     </Modal>}
     {r.projet && <div className="muted" style={{fontSize:13}}>{r.projet}</div>}
     <div style={{display:'grid',gridTemplateColumns:'auto 1fr',gap:'4px 14px',margin:'10px 0'}}>
-      <Row k={job.client==='PART'?'No de job':'PO'}>{job.po || (job.client==='PART'?'Pas encore de numéro':'Pas de PO')}{(job.posLies||[]).length>0 && <span className="muted"> + {job.posLies.join(', ')}</span>}</Row>
+      <Row k={job.client==='PART'?'No de job':'PO'}>{job.po ? (job.client==='PART' ? job.po : <CvLienPO po={job.po} dossier={(job.reg||{}).dossier}/>) : (job.client==='PART'?'Pas encore de numéro':'Pas de PO')}{(job.posLies||[]).length>0 && <span className="muted"> + {job.posLies.map((x,i)=><React.Fragment key={x}>{i ? ', ' : ''}<CvLienPO po={x} dossier={regDe(x).dossier}/></React.Fragment>)}</span>}</Row>
       <Row k="Travaux">{job.address && <>{job.address} {maps && <a href={maps} target="_blank" rel="noopener" style={{color:'var(--accent)',fontSize:12.5}}>Maps ↗</a>}</>}</Row>
       <Row k="Chargé de projet">{job.client!=='PART' && cvChargeProjet(job, courriels)}</Row>
-      <Row k="Montant PO">{r.ht!=null && <><b>{cvMoney(r.ht)}</b> <span className="muted">avant taxes</span></>}</Row>
+      <Row k="Montant PO">{posTous.length<2 && r.ht!=null && <><b>{cvMoney(r.ht)}</b> <span className="muted">avant taxes</span></>}</Row>
     </div>
+    {posTous.length>1 && <div style={{margin:'0 0 10px',display:'grid',gap:5}}>
+      <div className="muted" style={{fontSize:12}}>{posTous.length} PO pour ce projet — clique un PO pour voir son dossier, ses plans et ses courriels · clique le numéro pour ouvrir le bon de commande</div>
+      {posTous.map(po=>{ const g = regDe(po), sel = po===poCour;
+        return <div key={po} onClick={()=>setPoSel(po)} style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',padding:'7px 10px',borderRadius:8,cursor:'pointer',border:'1.5px solid '+(sel ? 'var(--accent)' : 'var(--border)'),background:sel ? 'rgba(var(--accent-rgb),.08)' : 'transparent'}}>
+          <CvLienPO po={po} dossier={g.dossier}/>
+          <span style={{flex:1,fontSize:13}}>{g.nom || ''}{po!==job.po && <span className="muted"> · ajout</span>}{g.dossier ? <span className="muted"> · 📁</span> : null}</span>
+          <b style={{fontVariantNumeric:'tabular-nums'}}>{g.ht!=null ? cvMoney(g.ht) : <span className="muted" style={{fontWeight:400}}>montant ?</span>}</b></div>; })}
+      <div style={{textAlign:'right',fontSize:13}}>Total des PO : <b>{cvMoney(posTous.reduce((t,po)=>t+(regDe(po).ht||0),0))}</b> <span className="muted">avant taxes</span></div>
+    </div>}
     {(r.client || r.tel || r.courriel) && <details style={{fontSize:13,margin:'0 0 8px'}}><summary style={{cursor:'pointer',color:'var(--muted)'}}>👤 Client{r.client ? ' — '+r.client : ''}</summary>
       <div style={{display:'grid',gridTemplateColumns:'auto 1fr',gap:'4px 14px',margin:'6px 0 0 16px'}}>
         <Row k="Nom">{r.client}</Row><Row k="Téléphone">{r.tel && <span style={{userSelect:'all'}}>{r.tel}</span>}</Row>
@@ -19016,7 +19045,7 @@ function ClientJobDetail({job, clients, factures, appels, courriels, achats, fac
         </div>}
       </div>; })}
     </div>}
-    <CvCourriels liste={job.po ? (courriels||{})[job.po] : null}/>
+    <CvCourriels liste={poCour ? (courriels||{})[poCour] : null}/>
     {job.dupFac.filter(n=>!estRegleDup(reglees, n)).map(n=><CvDupJob key={n} job={job} n={n} facture={factures[n]} cfg={cfg} clients={clients} onRegle={()=>marquerRegle('dup|'+n, true)} onChanged={onChanged}/>)}
     {cvJobOTs(job, appels).length>0 && <div style={{marginBottom:10,fontSize:13}}>
       <div className="fh" style={{fontSize:14,margin:'4px 0 4px'}}>Ordres de travail</div>
