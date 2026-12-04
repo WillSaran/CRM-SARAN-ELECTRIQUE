@@ -334,7 +334,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v754';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v755';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -18251,7 +18251,9 @@ const estImage = (nom, mime) => /^image\//.test(mime||'') || /\.(jpe?g|png|gif|w
 function CvResumePassages({c, j, blocs, today, cfg}){
   const cle = 'resume_'+j.id;
   const [ouv,setOuv]=useState(false);
-  const pts = usePointagesTous(cfg||{}), R = useNotesRapport(cfg||{});
+  const pts = usePointagesTous(cfg||{}), R = useNotesRapport(cfg||{}), BB = useBlocages(cfg||{});   // v755 : BB pour modifier les blocages
+  const frais = b => (BB.liste||[]).find(x=>x.id===b.id) || b;
+  const [edB,setEdB]=useState(null), [occB,setOccB]=useState(false);
   const lu = (()=>{ try{ return JSON.parse(localStorage.getItem(cle)||'{}'); }catch(e){ return {}; } })();
   const [exclus,setExclus]=useState(new Set(lu.exclus||[])), [ajouts,setAjouts]=useState(lu.ajouts||[]), [avecNotes10,setAvecNotes10]=useState(lu.n10!==false), [avecPhotos,setAvecPhotos]=useState(lu.photos!==false);
   const [nv_,setNv]=useState({date:today, texte:''});
@@ -18304,15 +18306,19 @@ function CvResumePassages({c, j, blocs, today, cfg}){
         +'</section>'; };
     const estVideo = (nom, mime) => /^video\//.test(mime||'') || /\.(mov|mp4|m4v|avi|webm|3gp)$/i.test(nom||'');
     const srcVid = f => images[f.id] || 'https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w1400';
-    const vidFixe = (f, cl) => '<figure class="vf'+(cl?' '+cl:'')+'"><img src="'+srcVid(f)+'" alt="" onerror="this.style.display=\'none\'"><figcaption>Vidéo disponible sur demande</figcaption></figure>';
+    const vidFixe = (f, cl) => '<figure class="vf'+(cl?' '+cl:'')+'"><img src="'+srcVid(f)+'" alt="" onerror="this.parentNode.classList.add(\'vide\')"><div class="ph0">Image de la vidéo non disponible</div><figcaption>Vidéo disponible sur demande</figcaption></figure>';
     const vid_ = f => '<a class="vid" href="https://drive.google.com/file/d/'+encodeURIComponent(f.id)+'/view" target="_blank"><img src="https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w700" alt="" onerror="this.style.display=\'none\'"><span>▶ Voir la vidéo</span></a>';
     const vid = f => vidFixe(f);
     const grand = f => estVideo(f.nom, f.mime) ? vidFixe(f, 'g')
       : '<img class="g" src="https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w1400" alt="">';
-    const bls = blocsInclus.map(b=>{ const ph = (b.pj||[]).filter(f=>f.id && (estImage(f.nom, f.mime) || estVideo(f.nom, f.mime)));
-      const tx = R.note(j.id, 'bloc:'+(b.id||'')), titre = (tx && tx.split('\n')[0].length<90 && tx.includes('\n')) ? '' : '';   // v753 : mon texte remplace celui des gars dans le rapport
-      return '<div class="bl'+(/r[ée]gl/i.test(b.statut||'')?' r':'')+'">'+(avecPhotos && ph.length ? grand(ph[0]) : '')+'<b>'+e(tx ? 'Blocage' : String(b.type||'Blocage').replace(/^Probl[èe]me d[ée]couvert pendant les travaux\s*[—-]\s*/i,''))+'</b>'+(b.date ? ' <span class="m">('+e(/^\d{4}-\d{2}-\d{2}/.test(b.date) ? cvFmtDay(String(b.date).slice(0,10)) : b.date)+')</span>' : '')+(b.statut ? ' <span class="st">'+e(b.statut)+'</span>' : '')
-        +(tx ? '<div style="white-space:pre-wrap">'+e(tx)+'</div>' : b.description ? '<div>'+e(String(b.description).replace(/\(voir pi[èe]ces jointes\)\s*/i,''))+'</div>' : '')+(b.regle ? '<div class="m">Réglé : '+e(b.regle)+'</div>' : '')
+    // v755 : blocage bien rangé — titre, date et statut en haut, le texte, puis la photo (ou l'image de la vidéo) avec sa légende dessous
+    const bls = blocsInclus.map(b0=>{ const b = frais(b0), ph = (b.pj||[]).filter(f=>f.id && (estImage(f.nom, f.mime) || estVideo(f.nom, f.mime)));
+      const tx = R.note(j.id, 'bloc:'+(b.id||''));
+      const titreB = String(b.type||'Blocage').replace(/^Probl[èe]me d[ée]couvert pendant les travaux\s*[—-]\s*/i,'');
+      const texteB = tx || String(b.description||'').replace(/\(voir pi[èe]ces jointes\)\s*/i,'').trim();
+      return '<div class="bl'+(/r[ée]gl/i.test(b.statut||'')?' r':'')+'"><div class="bh"><b>'+e(titreB)+'</b>'+(b.date ? '<span class="m">'+e(/^\d{4}-\d{2}-\d{2}/.test(b.date) ? cvFmtDay(String(b.date).slice(0,10)) : b.date)+'</span>' : '')+(b.statut ? '<span class="st">'+e(b.statut)+'</span>' : '')+'</div>'
+        +(texteB ? '<div class="bt">'+e(texteB)+'</div>' : '')+(b.regle ? '<div class="m">Réglé : '+e(b.regle)+'</div>' : '')
+        +(avecPhotos && ph.length ? '<div class="bm">'+grand(ph[0])+'</div>' : '')
         +(avecPhotos && ph.length>1 ? '<div class="ph-g">'+ph.slice(1,7).map(p=>estVideo(p.nom, p.mime) ? vid(p) : img(p.id)).join('')+'</div>' : '')+'</div>'; }).join('');
     const gen = R.note(j.id, 'general');
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Rapport de chantier — '+e(titreJob)+'</title><style>'
@@ -18326,7 +18332,10 @@ function CvResumePassages({c, j, blocs, today, cfg}){
       +'.eq,.ng,.tx{font-size:12.5px;margin:3px 0}.ma{font-size:12.5px;margin:6px 0 2px;background:#eef6ff;border-left:3px solid #1e88e5;padding:5px 8px;border-radius:4px;white-space:pre-wrap}.m{color:#8a8f98}'
       +'.ph-g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}.ph-g img{width:100%;height:120px;object-fit:cover;border-radius:6px;border:1px solid #e3e6ea}'
       +'.g{display:block;width:100%;max-height:420px;object-fit:contain;background:#f7f8fa;border-radius:8px;margin:0 0 8px}.vid.g{min-height:220px}.vid.g img{width:100%;max-height:420px;object-fit:contain;border-radius:8px}'
-      +'.vf{margin:0 0 8px}.vf img{display:block;width:100%;height:120px;object-fit:cover;border-radius:6px;border:1px solid #e3e6ea;background:#f7f8fa}.vf.g img{height:auto;max-height:420px;object-fit:contain}.vf figcaption{font-size:11px;color:#5b6472;font-style:italic;margin-top:3px}'
+      +'.bh{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px}.bh b{font-size:13.5px}.bt{white-space:pre-wrap;margin:2px 0 8px}.bm{margin-top:6px}'
+      +'.vf .ph0{display:none}.vf.vide img{display:none}.vf.vide .ph0{display:flex;align-items:center;justify-content:center;height:90px;background:#f1f3f5;border:1px dashed #c5cad2;border-radius:8px;color:#8a8f98;font-size:12px}'
+      +'.vf figcaption{display:block}'
+      +'.vf{margin:0 0 8px}.vf img{display:block;width:100%;height:120px;object-fit:cover;border-radius:6px;border:1px solid #e3e6ea;background:#f7f8fa}.vf.g img{height:auto;max-height:420px;object-fit:contain}.vf figcaption{font-size:11.5px;color:#5b6472;font-style:italic;margin-top:5px;text-align:center}'
       +'.vid{position:relative;display:block;min-height:120px;background:#1d2330;border-radius:6px;text-decoration:none}.vid span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(242,107,29,.95);color:#fff;font-weight:800;font-size:12px;padding:6px 10px;border-radius:20px;white-space:nowrap}'
       +'.bl{border:1.5px solid #f3c7c5;border-left:5px solid #e53935;border-radius:10px;padding:8px 12px;margin:0 0 8px;font-size:12.5px;page-break-inside:avoid}.bl.r{border-color:#cfe8d1;border-left-color:#43a047}.st{background:#fb8c00;color:#fff;border-radius:10px;padding:1px 7px;font-size:10.5px;font-weight:800}.bl.r .st{background:#43a047}'
       +'.barre{padding:8px 0}.btn{font-size:14px;padding:7px 16px;cursor:pointer;background:#f26b1d;color:#fff;border:none;border-radius:8px;font-weight:700}'
@@ -18362,9 +18371,21 @@ function CvResumePassages({c, j, blocs, today, cfg}){
       <input placeholder="Ajouter un passage à la main (ex. Visite avec le client)" value={nv_.texte} onChange={e=>setNv({...nv_, texte:e.target.value})} style={{flex:'1 1 220px'}}/>
       <button className="btn btn-sm" disabled={!nv_.texte.trim()} onClick={()=>{ setAjouts(l=>[...l, {date:nv_.date, texte:nv_.texte.trim()}]); setNv({date:nv_.date, texte:''}); }}>Ajouter</button></div>
     {bl.length>0 && <><div style={{fontSize:12,fontWeight:800,textTransform:'uppercase',color:'var(--muted)'}}>Blocages</div>
-      {bl.map(b=>{ const k = 'b'+(b.id||b.description); return <label key={k} style={{display:'flex',gap:6,alignItems:'baseline',fontSize:13}}><input type="checkbox" style={{width:'auto'}} checked={!exclus.has(k)} onChange={()=>basc(k)}/>
-        <span><b>{b.type||'Blocage'}</b>{b.description ? ' — '+b.description : ''}{b.statut ? <span className="muted"> · {b.statut}</span> : null}
-          <CvNoteRapport R={R} job={j.id} passage={'bloc:'+(b.id||'')} compact placeholder="Texte du blocage dans le rapport (remplace celui des gars)"/></span></label>; })}</>}
+      {bl.map(b0=>{ const b = frais(b0), k = 'b'+(b.id||b.description), ed = edB && edB.id===b.id;
+        return <div key={k} style={{fontSize:13,borderBottom:'1px dashed var(--border)',paddingBottom:4}}>
+          <div style={{display:'flex',gap:6,alignItems:'baseline'}}><input type="checkbox" style={{width:'auto'}} checked={!exclus.has(k)} onChange={()=>basc(k)}/>
+            <span style={{flex:1}}><b>{b.type||'Blocage'}</b>{b.description ? ' — '+b.description : ''}{b.statut ? <span className="muted"> · {b.statut}</span> : null}</span>
+            {!ed && <button className="btn btn-sm" onClick={()=>setEdB({id:b.id, type:b.type||'', description:b.description||'', statut:b.statut||'Ouvert'})}>Modifier</button>}</div>
+          {ed && <div style={{display:'grid',gap:5,margin:'6px 0 4px 22px'}}>
+            <input value={edB.type} onChange={e=>setEdB({...edB, type:e.target.value})} placeholder="Titre du blocage"/>
+            <textarea rows={3} value={edB.description} onChange={e=>setEdB({...edB, description:e.target.value})} placeholder="Ce qui s'est passé"/>
+            <select value={edB.statut} onChange={e=>setEdB({...edB, statut:e.target.value})} style={{width:160}}><option>Ouvert</option><option>Réglé</option></select>
+            <div style={{display:'flex',gap:6}}><button className="btn btn-sm btn-p" disabled={occB} onClick={async()=>{ setOccB(true);
+                try{ await BB.maj(b, {type:edB.type.trim(), description:edB.description.trim(), statut:edB.statut}); if(R.note(j.id, 'bloc:'+(b.id||''))) await R.ecrire(j.id, 'bloc:'+(b.id||''), ''); setEdB(null); }
+                catch(e){ alert('Erreur : '+apiErrMsg(e)); } setOccB(false); }}>{occB ? '…' : 'Enregistrer'}</button>
+              <button className="btn btn-sm" onClick={()=>setEdB(null)}>Annuler</button></div>
+            <div className="muted" style={{fontSize:11.5}}>Change le blocage lui-même (aussi dans PunchPro si c'est un gars qui l'a créé).</div></div>}
+        </div>; })}</>}
   </div>;
 }
 function PjPassages({events, today, ajouter, ligne}){
