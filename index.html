@@ -342,7 +342,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v801';   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v802';   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -18069,7 +18069,8 @@ function useClientsData(cfg, refreshKey){
         const factures={}, facAvant={};   // v709 : facAvant = factures d'avant le 1er juillet (hors comptabilité) — servent seulement à comparer un PO commencé avant
         facRows.slice(1).forEach((r,i)=>{ const n=fg(r,'num'); if(!n) return; const st=cvNorm(fg(r,'st'));
           if(fg(r,'date') && fg(r,'date').slice(0,10) < PAI_DEBUT && !(fg(r,'env') && fg(r,'env').slice(0,10) >= PAI_DEBUT)){   // v190-191 : datée ET envoyée avant le 1er juillet = pas dans le CRM
-            if(fg(r,'po')) facAvant[n]={num:n, date:fg(r,'date'), po:fg(r,'po').toUpperCase().replace(/^PO/,'P0'), nom:fg(r,'nom'), desc:fg(r,'desc'), ht:cvNum(fg(r,'ht')), ttc:cvNum(fg(r,'ttc')), pdf:fg(r,'pdf'), annulee:/^annul/.test(st), avant:true};
+            /* v802 : aussi celles sans PO (ex. rough de juin importé du logiciel) — reliées à la job par l'agenda ou par le nom */
+            facAvant[n]={num:n, client:fg(r,'cli'), po:fg(r,'po').toUpperCase().replace(/^PO/,'P0'), date:fg(r,'date'), nom:fg(r,'nom'), desc:fg(r,'desc'), ht:cvNum(fg(r,'ht')), ttc:cvNum(fg(r,'ttc')), pdf:fg(r,'pdf'), annulee:/^annul/.test(st), avant:true};
             return; }
           factures[n]={num:n, row:i+2, escompte:Math.max(0, cvNum(fg(r,'esc'))||0), escAccorde:Math.max(0, cvNum(fg(r,'acc'))||0), payeLog:Math.max(0, cvNum(fg(r,'plog'))||0), date:fg(r,'date'), client:fg(r,'cli'), po:fg(r,'po'), nom:fg(r,'nom'), desc:fg(r,'desc'), ht:cvNum(fg(r,'ht')), ttc:cvNum(fg(r,'ttc')), envoi:fg(r,'env'), pdf:fg(r,'pdf'),
             statut:fg(r,'st'), annulee:/^annul/.test(st), ok:/^(ok|correct|verifie)/.test(st)}; });
@@ -18218,7 +18219,10 @@ function cvBuildClients(events, registry, factures){
     j.factures = [...new Set([...j.events.flatMap(e=>String(e.fac).split(/[\s,–-]+/).filter(t=>/\d/.test(t) && facConnue(t, factures))), ...fromPO])].sort();
     j.billed = j.factures.reduce((t,f)=>t+((factures[f]&&!factures[f].annulee&&factures[f].ht)||0),0);
     // v709 : PO commencé avant le 1er juillet (ex. rough en avril) — ses vieilles factures comptent dans le facturé du PO, pas dans la comptabilité
-    j.facturesAvant = posJ.length ? Object.values(factures.__avant||{}).filter(f=>!f.annulee && posJ.includes(f.po) && !j.factures.includes(f.num)).sort((a,b)=>String(a.num).localeCompare(String(b.num))) : [];
+    /* v802 : facture d'avant le 1er juillet = même PO, OU notée dans un passage de l'agenda, OU (sans PO) même contracteur et même nom de job */
+    const facAg = new Set(j.events.flatMap(e=>String(e.fac||'').split(/[\s,;/–-]+/).filter(t=>/^\d{3,5}$/.test(t))));
+    const nomJ = cvNorm(j.name||''), memeNom = f => !f.po && nomJ.length>=4 && f.client===j.client && (cvNorm(f.nom||'')===nomJ || cvNorm(f.nom||'').startsWith(nomJ));
+    j.facturesAvant = Object.values(factures.__avant||{}).filter(f=>!f.annulee && !j.factures.includes(f.num) && ((f.po && posJ.includes(f.po)) || facAg.has(f.num) || (posJ.length && memeNom(f)))).sort((a,b)=>String(a.num).localeCompare(String(b.num)));
     j.billed += j.facturesAvant.reduce((t,f)=>t+(f.ht||0),0);
     j.crew = [...new Set(j.events.flatMap(e=>e.crew))];
     j.address = (j.reg && [j.reg.adresse,j.reg.ville].filter(Boolean).join(', ')) || (j.events.find(e=>e.location)||{}).location || '';
@@ -18334,7 +18338,7 @@ function cvFinancesPO(j, registry, factures){
   const nums = new Set(j.factures||[]); Object.values(factures||{}).forEach(f=>{ if(f && f.num && f.po && pos.some(x=>dig(x)===dig(f.po))) nums.add(f.num); });
   const liste = [...[...nums].map(n=>(factures||{})[n]).filter(f=>f && !f.annulee), ...(j.facturesAvant||[]).filter(f=>f && !nums.has(f.num))];
   const cat = f => { const d = cvNorm(f.desc), ph = cvNorm(phaseFac[f.num]);
-    return /finition/.test(d) ? 'fin' : /rough|brut|prefil/.test(d) ? 'rough' : /finition/.test(ph) ? 'fin' : /rough|brut|prefil/.test(ph) ? 'rough' : 'autre'; };
+    return /finition/.test(d) ? 'fin' : /rough|brut|prefil/.test(d) ? 'rough' : /finition/.test(ph) ? 'fin' : /rough|brut|prefil/.test(ph) ? 'rough' : (f.avant && !f.po) ? 'rough' : 'autre'; };   /* v802 : vieille facture sans PO (importée du logiciel) = le rough */
   return pos.map(po=>{ const g = regDe(po), fs = liste.filter(f=>f.po && pos.some(x=>dig(x)===dig(f.po)) ? dig(f.po)===dig(po) : po===j.po);
     const som = k => fs.filter(f=>cat(f)===k).reduce((t,f)=>t+(f.ht||0),0), total = fs.reduce((t,f)=>t+(f.ht||0),0);
     /* v795 : escomptes accordés sur les factures du PO (colonne Escompte du registre, sinon la note « escompte … (X $) » lue dans le PDF) */
