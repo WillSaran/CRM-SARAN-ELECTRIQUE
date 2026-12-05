@@ -342,7 +342,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v788';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v789';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -3103,7 +3103,7 @@ function useBlocages(cfg){
     return out; };
   const ajouter = async (b, fichiers) => { const pj = [...(b.pj||[]), ...await deposer(fichiers||[], b.job)];
     if(!etat.existe) await ensureSheetsExist(id, [{name:'Blocages', headers:PJ_BLOC_ENTETE}]);
-    await sheetsAppendRow(id, 'Blocages', ligne({...b, pj, id:'B'+Date.now()})); await lire(true); };
+    await sheetsAppendRow(id, 'Blocages', ligne({...b, pj, id:b.id || 'B'+Date.now()})); await lire(true); };   /* v789 : id donné par l'appelant (pour y rattacher le temps / matériel perdus) */
   const maj = async (b, champs, fichiers) => { const pj = [...(champs.pj || b.pj || []), ...await deposer(fichiers||[], b.job||b.jobTitre)];
     if(b.source==='punchpro'){ const n = {...b, ...champs, pj};   // v366 : on règle / complète le blocage directement dans la feuille PunchPro
       await sheetsUpdateRow(ppId, 'Blocages', b.row, [n.ppId, n.cree, n.auteur, n.eventId, n.calId, n.jobTitre, n.date, n.type, n.description, JSON.stringify(pj), n.statut||'Ouvert', n.regle||'', n.statut==='Réglé' ? 'Bureau (CRM)' : '']);
@@ -3191,21 +3191,25 @@ function PjPhasesReglage({job, info, basculer}){
 
 // Détail d'une étape choisie : état, ce qui manque, cocher à la main, blocages (ajouter, voir, régler)
 // v575 : blocage rapide pour la job, à côté de « Passages » (rattaché à la prochaine étape)
-function CvBlocageRapide({job, B, etape}){
+function CvBlocageRapide({job, B, etape, R}){
   const [f,setF]=useState(null), [occ,setOcc]=useState('');
+  const bouton = <button type="button" className={'btn btn-sm'+(f ? ' btn-p' : '')} style={f ? {} : {color:'var(--warning)',borderColor:'var(--warning)'}} onClick={e=>{ e.stopPropagation(); setF(f ? null : {type:PJ_TYPES_BLOCAGE[0], autre:'', description:'', date:cvDay(new Date().toISOString())}); }}>{f ? '🚧 Blocage ▴' : '🚧 + Blocage'}</button>;
   if(!f) return <button type="button" className="btn btn-sm" style={{color:'var(--warning)',borderColor:'var(--warning)'}} onClick={e=>{ e.stopPropagation(); setF({type:PJ_TYPES_BLOCAGE[0], autre:'', description:'', date:cvDay(new Date().toISOString())}); }}>🚧 + Blocage</button>;
   const sauver = async () => { setOcc('Enregistrement…');
-    try{ await B.ajouter({job:job.id, etape:etape||'', type:f.type==='Autre' ? (f.autre.trim()||'Autre') : f.type, description:f.description.trim(), date:f.date, statut:'Ouvert', pj:[]}, f.fichiers||[]); setF(null); }   /* v786 : avec photos */
+    try{ const idB = 'B'+Date.now(); await B.ajouter({id:idB, job:job.id, etape:etape||'', type:f.type==='Autre' ? (f.autre.trim()||'Autre') : f.type, description:f.description.trim(), date:f.date, statut:'Ouvert', pj:[]}, f.fichiers||[]);
+      if(R && String(f.h||'').trim()) await R.ecrire(job.id, 'blocT:'+idB, String(f.h).trim()); if(R && String(f.mat||'').trim()) await R.ecrire(job.id, 'blocM:'+idB, String(f.mat).trim()); setF(null); }   /* v786 : avec photos */
     catch(e){ alert('Erreur : '+apiErrMsg(e)); } setOcc(''); };
-  return <div className="card" onClick={e=>e.stopPropagation()} style={{padding:8,margin:'4px 0',display:'grid',gap:6,flexBasis:'100%',borderColor:'var(--warning)'}}>
+  return <>{bouton}<div className="card" onClick={e=>e.stopPropagation()} style={{padding:8,margin:'4px 0',display:'grid',gap:6,flexBasis:'100%',borderColor:'var(--warning)'}}>
     <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
       <select value={f.type} onChange={e=>setF({...f, type:e.target.value})} style={{width:'auto',padding:'4px 8px'}}>{[...PJ_TYPES_BLOCAGE,'Autre'].map(t=><option key={t}>{t}</option>)}</select>
       {f.type==='Autre' && <input value={f.autre} onChange={e=>setF({...f, autre:e.target.value})} placeholder="Quel contretemps ?" style={{flex:'1 1 160px',padding:'4px 8px'}}/>}
       <input type="date" value={f.date} onChange={e=>setF({...f, date:e.target.value})} style={{width:'auto',padding:'4px 8px'}}/></div>
     <textarea rows={2} value={f.description} onChange={e=>setF({...f, description:e.target.value})} placeholder="Ce qui bloque, ce qu'il faut faire…" style={{padding:'5px 8px'}}/>
     <label className="btn btn-sm" style={{width:'fit-content',cursor:'pointer'}}>📷 {(f.fichiers||[]).length ? (f.fichiers.length+' photo'+(f.fichiers.length>1?'s':'')+' / vidéo'+(f.fichiers.length>1?'s':'')) : 'Ajouter des photos ou une vidéo'}<input type="file" multiple accept="image/*,video/*" style={{display:'none'}} onChange={e=>setF({...f, fichiers:[...(f.fichiers||[]), ...e.target.files]})}/></label>
+    {R && <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',fontSize:12.5}}><label style={{display:'flex',alignItems:'center',gap:4}}>⏱ Temps estimé <input type="number" step="0.25" min="0" value={f.h||''} onChange={e=>setF({...f, h:e.target.value})} style={{width:70,padding:'3px 6px'}}/> h</label>
+      <label style={{display:'flex',alignItems:'center',gap:4}}>🧰 Matériel perdu <input type="number" step="1" min="0" value={f.mat||''} onChange={e=>setF({...f, mat:e.target.value})} style={{width:80,padding:'3px 6px'}}/> $</label><span className="muted" style={{fontSize:11}}>→ coût estimé dans le rapport de chantier</span></div>}
     <div style={{display:'flex',gap:6}}><button className="btn btn-sm btn-p" disabled={!!occ || !f.description.trim()} onClick={sauver}>{occ || 'Enregistrer le blocage'}</button><button className="btn btn-sm" onClick={()=>setF(null)}>Annuler</button></div>
-  </div>; }
+  </div></>; }
 // Contact du contracteur (Jonathan pour CRS…) : nom + courriel de sa fiche client. Rien pour un particulier.
 function contactBlocage(code, fiches){
   if(!code || code==='PART') return null;
@@ -18471,9 +18475,9 @@ function CvResumePassages({c, j, blocs, today, cfg, fin}){
       await gmailEnvoyer({to:moi, sujet:'Rapport de chantier — '+titreJob, texte:'Rapport de chantier en pièce jointe ('+titreJob+(j.address ? ', '+j.address : '')+').\nÀ joindre à la facture.', pj:{nom:nomF, type:'application/pdf', base64:b64}});
       setEnvR('Envoyé à '+moi+' ✓'); setTimeout(()=>setEnvR(''), 6000);
     }catch(e){ setEnvR(''); alert('Envoi du rapport impossible : '+(e && e.result ? apiErrMsg(e) : (e && e.message) || e)); } };
-  if(!ouv) return <button type="button" className="btn btn-sm" onClick={e=>{ e.stopPropagation(); setOuv(true); }} title="Rapport de chantier : passages, notes, photos, blocages — à joindre à la facture">Rapport de chantier</button>;
+  if(!ouv) return <button type="button" className="btn btn-sm" onClick={e=>{ e.stopPropagation(); setOuv(true); }} title="Rapport de chantier : passages, notes, photos, blocages — à joindre à la facture">📄 Rapport de chantier</button>;
   return <div className="card" onClick={e=>e.stopPropagation()} style={{padding:10,margin:'6px 0',flexBasis:'100%',display:'grid',gap:8}}>
-    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><b>Rapport de chantier (à joindre à la facture)</b>
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><button type="button" className="btn btn-sm btn-p" onClick={()=>setOuv(false)} title="Refermer">📄 Rapport de chantier ▴</button>
       <div style={{display:'flex',gap:6}}><button className="btn btn-sm btn-p" onClick={()=>apercu()}>Aperçu PDF</button>
         <button className="btn btn-sm" disabled={!!envR && !/✓/.test(envR)} title="Le rapport en PDF, envoyé à ton adresse Gmail" onClick={()=>apercu('courriel')}>{envR || '📧 M\'envoyer le PDF'}</button>
         <button className="btn btn-sm" onClick={()=>setOuv(false)}>Fermer</button></div></div>
@@ -19006,14 +19010,15 @@ function CvTopoChantier({job, cfg, po, fin}){
     {(b.pj||[]).length>0 && <div>{b.pj.map((f,i)=>f.id ? <a key={i} href={'https://drive.google.com/file/d/'+f.id+'/view'} style={{color:'var(--accent)',marginRight:8}}>📎 {f.nom||'Fichier'}</a> : null)}</div>}
   </div>;
   return <div style={{marginTop:14}}>
-    <div className="fh" style={{fontSize:14,margin:'0 0 6px',display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>🚧 Blocages <span style={{fontFamily:'var(--font-body)',fontWeight:400}}><CvBlocageRapide job={job} B={B}/></span></div>   {/* v786 : ajouter un blocage directement de la fiche */}
+    <div className="fh" style={{fontSize:14,margin:'0 0 6px',display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>🚧 Blocages
+      <div style={{fontFamily:'var(--font-body)',fontWeight:400,display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',flex:'1 1 auto'}}><CvBlocageRapide job={job} B={B} R={R}/><CvResumePassages c={{code:job.client}} j={job} blocs={blocs} today={todayISO()} cfg={cfg} fin={fin}/></div></div>   {/* v789 : rapport de chantier à côté de « + Blocage » ; chaque bouton se referme d'un clic */}   {/* v786 : ajouter un blocage directement de la fiche */}
     {!B.lu ? <div className="muted" style={{fontSize:12.5}}>Lecture…</div>
       : !blocs.length ? <div style={{fontSize:13,color:'var(--success)'}}>✓ Aucun blocage</div>
       : <>{ouverts.length ? ouverts.map(b=><Bloc key={b.id} b={b}/>) : <div style={{fontSize:13,color:'var(--success)',marginBottom:4}}>✓ Aucun blocage ouvert</div>}
         {regles.length>0 && <div className="muted" style={{fontSize:12,cursor:'pointer'}} onClick={()=>setVoirRegles(!voirRegles)}>{voirRegles?'▼':'▶'} {regles.length} réglé{regles.length>1?'s':''}</div>}
         {voirRegles && regles.map(b=><Bloc key={b.id} b={b}/>)}</>}
     <div className="fh" style={{fontSize:14,margin:'14px 0 6px',display:'flex',gap:8,alignItems:'baseline',flexWrap:'wrap'}}>🗣️ Topo des passages
-      <div style={{flex:'1 1 auto',display:'flex',justifyContent:'flex-end',minWidth:0,fontFamily:'var(--font-body)',fontWeight:400}}><CvResumePassages c={{code:job.client}} j={job} blocs={blocs} today={todayISO()} cfg={cfg} fin={fin}/></div>   {/* v748 : aussi dans Comptes clients */}
+
       {moy!=null && <span style={{fontSize:13,fontWeight:700,color:coul10(moy)}}>moyenne {String(moy).replace('.',',')}/10</span>}
       {pts==null && <span className="muted" style={{fontSize:12,fontWeight:400}}>lecture de PunchPro…</span>}</div>
     {(()=>{ const FIN = fin||[], poC = po || job.po, cle = (!poC || poC===job.po) ? job.id : job.id+'#'+poC;   /* v760 : le résumé suit le PO choisi */
