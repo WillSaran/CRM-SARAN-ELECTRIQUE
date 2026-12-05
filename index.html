@@ -342,7 +342,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v795';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v796';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -3212,6 +3212,18 @@ function CvBlocageRapide({job, B, etape, R}){
   </div></>; }
 // Contact du contracteur (Jonathan pour CRS…) : nom + courriel de sa fiche client. Rien pour un particulier.
 let FICHES_DERNIERES = null;
+/* v796 : « Mettre à jour » après avoir envoyé une facture — fait passer le registre des factures tout de suite (script La mémoire, factures des 3 derniers jours),
+   dans une petite fenêtre qui se ferme toute seule, puis relit le CRM. Sans adresse du script : relit seulement. */
+let MAJ_FAC_EN_COURS = false;
+function majFacturesEnvoyees(cfg, fini){
+  const url = (cfg && cfg.memoireMajUrl) || DEFAULT_CFG.memoireMajUrl;
+  const relire = () => { MAJ_FAC_EN_COURS = false; window.dispatchEvent(new Event('crm-rafraichir')); fini && fini(); };
+  if(!url || MAJ_FAC_EN_COURS){ relire(); return; }
+  const w = window.open(url+(url.includes('?')?'&':'?')+'quoi=factures', 'maj-factures', 'width=460,height=360');
+  if(!w){ relire(); return; }
+  MAJ_FAC_EN_COURS = true; const t0 = Date.now();
+  const iv = setInterval(()=>{ let ferme = true; try{ ferme = w.closed; }catch(e){}
+    if(ferme || Date.now()-t0 > 180000){ clearInterval(iv); try{ if(!w.closed) w.close(); }catch(e){} relire(); } }, 1000); }
 function contactBlocage(code, fiches){
   if(!code || code==='PART') return null;
   const f = ((fiches && fiches.clients) || []).find(x=>x.code===code) || null;
@@ -18345,7 +18357,7 @@ function CvResumePassages({c, j, blocs, today, cfg, fin}){
   const cleNotePO = po => (!po || po===j.po) ? j.id : j.id+'#'+po;
   /* v761 : où en est la finition d'un PO — facturée, facture à envoyer, appel de service en traitement, ou appel de service manquant */
   const [rafr,setRafr]=useState(false);
-  const rafraichir = () => { setRafr(true); window.dispatchEvent(new Event('crm-rafraichir')); setTimeout(()=>setRafr(false), 2500); };
+  const rafraichir = () => { setRafr(true); majFacturesEnvoyees(cfg, ()=>setTimeout(()=>setRafr(false), 1500)); };
   const statutFin = f => { const nums = v => String(v||'').split(/[\s,;/–-]+/).filter(n=>/^\d{3,5}$/.test(n));
     if(f.fin>0) return {c:'var(--success)', t:'✓ Finition facturée ('+cvMoney(f.fin)+')'};
     const fins = (j.events||[]).filter(e=>!e.attente && poDe(e)===f.po && /finition/i.test(e.phase||'') && e.day<=today).sort((a,b)=>String(b.day).localeCompare(String(a.day)));
@@ -18537,7 +18549,7 @@ function CvResumePassages({c, j, blocs, today, cfg, fin}){
       <label style={{display:'flex',gap:5,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={avecPhotos} onChange={e=>setAvecPhotos(e.target.checked)}/> Photos et vidéos des blocages</label>
       {FIN.length>0 && <label style={{display:'flex',gap:5,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={avecMont} onChange={e=>setAvecMont(e.target.checked)}/> Montants (PO, rough, finition, écart)</label>}</div>
     {FIN.length>0 && <div style={{display:'grid',gap:3,fontSize:12.5}}>{FIN.map(f=>{ const st = statutFin(f); return <div key={'st'+f.po}><b>{f.po}</b> · <b style={{color:st.c}}>{st.t}</b></div>; })}
-      <div><button type="button" className="btn btn-sm" disabled={rafr} onClick={rafraichir} title="Relire les factures et les appels de service (après avoir envoyé ta facture)">{rafr ? '⟳ Mise à jour…' : '⟳ Mettre à jour'}</button></div></div>}
+      <div><button type="button" className="btn btn-sm" disabled={rafr} onClick={rafraichir} title="Relire les factures et les appels de service (après avoir envoyé ta facture)">{rafr ? '⟳ Mise à jour… (≈ 1 min)' : '⟳ Mettre à jour'}</button></div></div>}
     {avecMont && FIN.length>0 && <div style={{fontSize:12.5,display:'grid',gap:2}}>{FIN.map(f=><div key={f.po}><b>{f.po}</b> · PO {f.ht!=null ? cvMoney(f.ht) : '?'} · rough {cvMoney(f.rough)} · finition {cvMoney(f.fin)}{f.autre ? ' · autre '+cvMoney(f.autre) : ''} · <b>facturé {cvMoney(f.total)}</b>{f.ecart!=null && <b style={{color:f.ecart>0.005?'var(--danger)':'var(--success)'}}> · {(f.ecart>0?'+':'')+String(Math.round(f.ecart*1000)/10).replace('.',',')} %</b>}
         <label style={{marginLeft:8}} title="Escompte accordé sur ce PO (avant taxes) — paraît dans le rapport. Vide = celui lu dans les factures.">· escompte <input key={'esc'+f.po+R.note(j.id,'esc:'+f.po)} defaultValue={R.note(j.id, 'esc:'+f.po)||''} placeholder={f.escAuto>0.01 ? String(f.escAuto) : '0'} onBlur={ev=>{ const v = ev.target.value.trim(); if(v!==String(R.note(j.id,'esc:'+f.po)||'')) R.ecrire(j.id, 'esc:'+f.po, v); }} style={{width:80,padding:'1px 5px',fontSize:12}}/> $</label></div>)}</div>}
     <div style={{fontSize:12,fontWeight:800,textTransform:'uppercase',color:'var(--muted)'}}>Résumé de la job (en haut du rapport)</div>
@@ -19148,7 +19160,7 @@ function ClientJobDetail({job, clients, factures, appels, courriels, achats, fac
       <Row k={job.client==='PART'?'No de job':'PO'}>{job.po ? (job.client==='PART' ? job.po : <CvLienPO po={job.po} dossier={(job.reg||{}).dossier}/>) : (job.client==='PART'?'Pas encore de numéro':'Pas de PO')}{(job.posLies||[]).length>0 && <span className="muted"> + {job.posLies.map((x,i)=><React.Fragment key={x}>{i ? ', ' : ''}<CvLienPO po={x} dossier={regDe(x).dossier}/></React.Fragment>)}</span>}</Row>
       <Row k="Travaux">{job.address && <>{job.address} {maps && <a href={maps} target="_blank" rel="noopener" style={{color:'var(--accent)',fontSize:12.5}}>Maps ↗</a>}</>}</Row>
       <Row k="Chargé de projet">{job.client!=='PART' && cvChargeProjet(job, courriels)}</Row>
-      <Row k="Montant PO">{posTous.length<2 && r.ht!=null && <><b>{cvMoney(r.ht)}</b> <span className="muted">avant taxes</span></>}{job.po && <button type="button" className="btn btn-sm" style={{marginLeft:8,padding:'1px 8px',fontSize:11.5}} title="Relire les factures, appels de service et PO (après avoir envoyé ta facture)" onClick={()=>window.dispatchEvent(new Event('crm-rafraichir'))}>⟳ Mettre à jour</button>}</Row>
+      <Row k="Montant PO">{posTous.length<2 && r.ht!=null && <><b>{cvMoney(r.ht)}</b> <span className="muted">avant taxes</span></>}{job.po && <button type="button" className="btn btn-sm" style={{marginLeft:8,padding:'1px 8px',fontSize:11.5}} title="Va chercher les factures que tu viens d'envoyer (petite fenêtre, ~1 min), puis relit le CRM" onClick={()=>majFacturesEnvoyees(typeof cfg!=='undefined' ? cfg : null)}>⟳ Mettre à jour</button>}</Row>
     </div>
     {posTous.length>1 && <div style={{margin:'0 0 10px',display:'grid',gap:5}}>
       <div className="muted" style={{fontSize:12}}>{posTous.length} PO pour ce projet — clique un PO pour voir son dossier, ses plans et ses courriels · clique le numéro pour ouvrir le bon de commande</div>
@@ -22185,7 +22197,7 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
         {mois.map((x,i)=><button key={x.m} className={'fin-mois-b'+(passe==null && i===decal?' on':'')} onClick={()=>{ setPasse(null); setDecal(i); }}>
         <span style={{textTransform:'capitalize'}}>{moisCourt(x.m)}</span><small style={{color:solde ? coulS(x.fin) : undefined}}>{solde ? fk$(x.fin) : '—'}</small></button>)}
         <span className="fin-mois-sep"/><span className="fin-mois-ind" style={{transform:'translateX('+((passe!=null ? passe+3 : 3+decal)*100)+'%)'}}/></div>
-      <button className="btn btn-sm" onClick={()=>{ lire(true); window.dispatchEvent(new Event('crm-rafraichir')); }} title="Relire les factures, la paie et les taxes">⟳ Mettre à jour</button></div>
+      <button className="btn btn-sm" onClick={()=>{ lire(true); majFacturesEnvoyees(typeof cfg!=='undefined' ? cfg : null); }} title="Va chercher les factures envoyées récemment, puis relit les factures, la paie et les taxes">⟳ Mettre à jour</button></div>
     {R ? <><div key={'r'+R.m} className="fin-hero fin-anim">
       <div className="fin-phrase">En <b>{moisCourt(R.m)}</b>, il t'est resté environ</div>
       <div className="fin-gros" style={{color:R.reste<0 ? 'var(--danger)' : 'var(--success)'}}><FinCompte v={R.reste}/></div>
