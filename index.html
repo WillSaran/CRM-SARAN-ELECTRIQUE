@@ -334,7 +334,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v778';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v779';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -21813,6 +21813,8 @@ const FIN_CSS = `
 .fin-ong{margin-left:auto;display:inline-flex;background:var(--bg3);border-radius:8px;padding:2px}.fin-ong button{background:none;border:0;color:var(--muted);font:inherit;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;cursor:pointer;transition:background .2s,color .2s}.fin-ong button.on{background:var(--bg2);color:var(--text)}
 .fin-gars-d{margin:2px 0 6px 14px;padding:6px 8px;background:var(--bg2);border-radius:8px;display:grid;gap:1px;font-size:11.5px}
 .fin-gars-l{display:flex;justify-content:space-between;gap:8px}.fin-gars-t{font-size:10.5px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-top:5px}
+.fin-recev-l{display:grid;grid-template-columns:1fr 38px 70px auto;gap:6px;align-items:baseline;font-size:12px;padding:2px 4px;border-radius:6px}.fin-recev-l>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fin-recev-l>b,.fin-recev-l>span:nth-child(2){text-align:right;font-variant-numeric:tabular-nums}.fin-recev-l:hover{background:var(--bg4)}
+.fin-recev-a{display:flex;gap:2px}.fin-recev-a a,.fin-recev-a button{background:none;border:0;cursor:pointer;font-size:12px;padding:0 3px;opacity:.75;text-decoration:none}.fin-recev-a a:hover,.fin-recev-a button:hover{opacity:1}
 .fin-lien{font-size:11.5px;color:var(--accent);cursor:pointer;display:inline-block;margin-top:4px}
 .fin-edit{display:flex;gap:4px;margin-top:4px}.fin-edit input{min-width:0;width:100%}
 .fin-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
@@ -21915,6 +21917,13 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
      Ligne : Type « payer » | Fournisseur | Total dû | Jour de paiement (du mois suivant) | {"c":courant,"30":…,"60":…,"90":…,"120":…,"au":date} */
   const payer = F.l.filter(x=>x.type==='payer').map(x=>{ let a = {}; try{ a = JSON.parse(x.note||'{}'); }catch(e){} return {...x, a}; }).filter(x=>x.montant>0.005);
   const payerAu = payer.map(x=>x.a.au||'').sort().pop() || '';
+  const [entOuv,setEntOuv]=useState(null);
+  const grpDe = qui => qui.length>18 ? 'Particuliers' : (CLIENT_CODES[qui] ? qui : (/^[A-Z]{2,5}$/.test(qui) ? qui : 'Particuliers'));
+  /* relance : ouvre le courriel du CRM déjà rempli — rien ne part sans que tu cliques Envoyer */
+  const relancer = L => { const x0 = L[0], mail = String(x0.f.client||'').match(/[\w.+-]+@[\w.-]+/), to = mail && !/dext\.cc/i.test(mail[0]) ? mail[0] : '';
+    const tot = arrondi(L.reduce((t,x)=>t+x.reste,0)), lignes = L.map(x=>'• Facture #'+x.f.num+(x.f.desc ? ' ('+x.f.desc+')' : '')+' du '+cvFmtDay(String(x.f.date||x.base).slice(0,10))+' — '+cvMoney(x.reste)).join('\n');
+    courrielCrm({to, titre:'Relance de paiement', sujet:(L.length>1 ? 'Factures en attente de paiement' : 'Facture #'+x0.f.num+' en attente de paiement')+' — Saran Électrique',
+      corps:'Bonjour,\n\nSauf erreur de notre part, '+(L.length>1 ? 'les factures suivantes sont toujours en attente de paiement' : 'la facture suivante est toujours en attente de paiement')+' :\n\n'+lignes+(L.length>1 ? '\n\nTotal : '+cvMoney(tot) : '')+'\n\nPourriez-vous nous confirmer la date prévue du paiement? N\'hésitez pas à nous écrire si vous avez une question sur '+(L.length>1 ? 'ces factures' : 'cette facture')+'.\n\nMerci et bonne journée,\n\nWilliam Saran\nSaran Électrique inc.'}); };
   const [ongTax,setOngTax]=useState('tps'), [perP,setPerP]=useState('an'), [garsOuv,setGarsOuv]=useState(null);
   const [grpOuv,setGrpOuv]=useState(null), [voirFixes,setVoirFixes]=useState(false), [edF,setEdF]=useState(null);
   const [colle,setColle]=useState(null), [propos,setPropos]=useState(null), [voirFourn,setVoirFourn]=useState(false), [fournOuv,setFournOuv]=useState(null);
@@ -21941,9 +21950,13 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
   const clients = useMemo(()=>cvBuildClients(d.events||[], d.registry||[], factures),[d.events, d.registry, d.factures]);
   const ppd = useMemo(()=>thorPtsParDate(pts||[]),[pts]);
   // ── ce qui rentre
-  const recev = Object.values(factures).filter(f=>f && f.num && !f.annulee && !f.remplaceePar && f.envoi && (f.date||'')>=PAI_DEBUT && !['payee','credit','remplacee'].includes(f.etatPaie))
+  /* v779 : factures douteuses (client qui ne paie pas) — gardées à part, pas comptées dans ce qui va rentrer. Ligne « douteux » : Nom = no de facture ou nom du client */
+  const douteux = F.l.filter(x=>x.type==='douteux' && x.nom);
+  const estDouteuse = f => douteux.some(d=>String(d.nom).trim()===String(f.num) || (cvNorm(d.nom).length>=4 && cvNorm((f.nom||'')+' '+(f.client||'')+' '+(f.desc||'')).includes(cvNorm(d.nom))));
+  const recevTout = Object.values(factures).filter(f=>f && f.num && !f.annulee && !f.remplaceePar && f.envoi && (f.date||'')>=PAI_DEBUT && !['payee','credit','remplacee'].includes(f.etatPaie))
     .map(f=>{ const code = finCodeClient(f), D = FIN_DELAIS[code] || FIN_DELAIS.PART, base = String(f.envoi||f.date).slice(0,10), reste = arrondi((f.ttc||0)-(f.paye||0));
-      return {f, code, reste, prevu:finPlus(base, D.prevu), max:finPlus(base, D.max), retard:finPlus(base, D.max) < auj}; }).filter(x=>x.reste>0.5);
+      return {f, code, reste, base, prevu:finPlus(base, D.prevu), max:finPlus(base, D.max), retard:finPlus(base, D.max) < auj}; }).filter(x=>x.reste>0.5);
+  const recev = recevTout.filter(x=>!estDouteuse(x.f)), recevDout = recevTout.filter(x=>estDouteuse(x.f));
   const nomClient = x => x.code==='PART' ? (x.f.nom || String(x.f.client||'').replace(/<.*$/,'').trim() || 'Particulier') : x.code;
   // ── paie (coût réel de chaque gars, dossier de paie / taux CCQ)
   /* v774 : heures par gars — une seule ligne par semaine et par gars (les semaines confirmées en double ne comptent plus deux fois),
@@ -21988,7 +22001,7 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
   const moisDe = k => { const x = new Date(auj.slice(0,7)+'-01T12:00:00'); x.setMonth(x.getMonth()+k); return localDateStr(x).slice(0,7); };
   const finMois = m => { const x = new Date(m+'-01T12:00:00'); x.setMonth(x.getMonth()+1, 0); return localDateStr(x); };
   const mouvements = (de, a) => { const IN = [], OUT = [];
-    recev.forEach(x=>{ const q = x.prevu < auj ? auj : x.prevu; if(q>=de && q<=a) IN.push({quand:q, qui:nomClient(x), quoi:'#'+x.f.num+(x.f.desc ? ' '+x.f.desc : ''), m:x.reste, retard:x.retard, note:x.retard ? 'en retard' : x.code==='CRS' ? 'au plus tard '+cvFmtDay(x.max) : ''}); });
+    recev.forEach(x=>{ const q = x.prevu < auj ? auj : x.prevu; if(q>=de && q<=a) IN.push({x, quand:q, qui:nomClient(x), quoi:'#'+x.f.num+(x.f.desc ? ' '+x.f.desc : ''), m:x.reste, retard:x.retard, note:x.retard ? 'en retard' : x.code==='CRS' ? 'au plus tard '+cvFmtDay(x.max) : ''}); });
     if(paieD && paieD.total){ const jeudis = []; for(let t = de; t<=a; t = finPlus(t, 1)){ if(new Date(t+'T12:00:00').getDay()===4) jeudis.push(t); }
       if(jeudis.length) OUT.push({quand:jeudis[0], qui:'Paie nette des gars', quoi:jeudis.length+' jeudi'+(jeudis.length>1?'s':'')+' × '+cvMoney(paieD.net+paieD.autre)+' (estimé)', m:arrondi((paieD.net+paieD.autre)*jeudis.length), paie:true});
       const m = a.slice(0,7), q15 = m+'-15', d0 = new Date(m+'-01T12:00:00'); d0.setMonth(d0.getMonth()-1); const prec = localDateStr(d0).slice(0,7);
@@ -22039,10 +22052,12 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
   /* v775 : période des projets — année fiscale (1er juillet au 30 juin, par défaut), 6 mois, 3 mois ou ce mois-ci */
   const debutP = perP==='an' ? (+auj.slice(5,7)>=7 ? auj.slice(0,4) : String(+auj.slice(0,4)-1))+'-07-01' : perP==='1' ? auj.slice(0,7)+'-01' : (()=>{ const d0 = new Date(auj+'T12:00:00'); d0.setMonth(d0.getMonth()-(+perP)); return localDateStr(d0); })();
   const libP = perP==='an' ? 'année fiscale depuis le '+cvFmtDay(debutP)+' '+debutP.slice(0,4)+' (fin au 30 juin)' : perP==='1' ? 'projets actifs ce mois-ci' : 'projets des '+perP+' derniers mois';
+  /* v779 : un projet dont des passages faits ne sont pas encore facturés (factures encore dans le logiciel comptable) est mis à part — sinon il a l'air de perdre de l'argent */
+  const rentAF = [];
   const rent = []; if(pts) Object.values(clients).forEach(c=>(c.jobs||[]).forEach(j=>{ if(!(j.billed>0) || !j.last || j.last < debutP) return;
     let mat = 0; try{ mat = cvMateriel(j, d.achats||[]).total||0; }catch(e){}
     const L = thorHeuresProjet(ppd, j), h = L.reduce((t,l)=>t+l.heures,0), mo = L.reduce((t,l)=>t+l.heures*(thorCoutEmploye(couts, l.nom).coutH + THOR_EQUIP_H),0), profit = arrondi(j.billed-mat-mo);
-    rent.push({c, j, fac:j.billed, mat:arrondi(mat), mo:arrondi(mo), po:cvFinancesPO(j, d.registry, factures).reduce((t,x)=>t+(x.ht||0),0), profit, marge:Math.round(profit/j.billed*100), h, tauxFac: h ? arrondi((j.billed-mat)/h) : null}); }));
+    (j.missing>0 ? rentAF : rent).push({nbAF:j.missing||0, c, j, fac:j.billed, mat:arrondi(mat), mo:arrondi(mo), po:cvFinancesPO(j, d.registry, factures).reduce((t,x)=>t+(x.ht||0),0), profit, marge:Math.round(profit/j.billed*100), h, tauxFac: h ? arrondi((j.billed-mat)/h) : null}); }));
   rent.sort((a,b)=>String(b.j.last).localeCompare(String(a.j.last)));
   const rentTot = rent.reduce((t,x)=>({fac:t.fac+x.fac, profit:t.profit+x.profit}),{fac:0, profit:0});
   // ── affichage (v764 : clair en 15 secondes — une phrase, un flux, quatre cartes expliquées, des transitions)
@@ -22052,7 +22067,7 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
   const entGr = groupes(M.IN, x=>x.qui.length>18 ? 'Particuliers' : (CLIENT_CODES[x.qui] ? x.qui : (/^[A-Z]{2,5}$/.test(x.qui) ? x.qui : 'Particuliers')));
   const fournM = parFourn(achMois(M.m));
   /* v777 : le total dû aux fournisseurs, entre parenthèses à côté du mot */
-  const sortGr = [{k:'🏪 Fournisseurs'+(payer.length ? ' (dû en tout : '+fk$(payer.reduce((t,x)=>t+x.montant,0))+')' : ''), clic:true, m:M.OUT.filter(x=>x.fourn).reduce((t,x)=>t+x.m,0), s:(payer.length ? 'comptes à payer au '+cvFmtDay(payerAu)+(M.OUT.some(x=>x.fourn && x.retard) ? ' · dont plus de 30 jours' : '') : 'factures du mois passé, payées ce mois-ci (estimé)')+' · reçues en '+moisCourt(M.m)+' : '+fournM.reduce((t,g)=>t+g.n,0)+' factures, '+fk$(fournM.reduce((t,g)=>t+g.tot,0))+' — cliquer'},
+  const sortGr = [{k:'🏪 Fournisseurs'+(payer.length ? ' (dû total : '+fk$(payer.reduce((t,x)=>t+x.montant,0))+')' : ''), clic:true, m:M.OUT.filter(x=>x.fourn).reduce((t,x)=>t+x.m,0), s:(payer.length ? 'comptes à payer au '+cvFmtDay(payerAu)+(M.OUT.some(x=>x.fourn && x.retard) ? ' · dont plus de 30 jours' : '') : 'factures du mois passé, payées ce mois-ci (estimé)')+' · reçues en '+moisCourt(M.m)+' : '+fournM.reduce((t,g)=>t+g.n,0)+' factures, '+fk$(fournM.reduce((t,g)=>t+g.tot,0))+' — cliquer'},
     {k:'👷 Paie des gars', clicP:true, m:M.OUT.filter(x=>x.paie).reduce((t,x)=>t+x.m,0), s:(paieD ? 'net aux gars + CCQ + DAS Québec et Canada' : (M.OUT.find(x=>x.paie)||{}).quoi||'')+' — cliquer pour voir où va l\'argent'},
     {k:'🔁 Dépenses fixes', clicF:true, m:M.OUT.filter(x=>x.fixe).reduce((t,x)=>t+x.m,0), s:(fixes.length ? fixes.length+' paiement'+(fixes.length>1?'s':'')+' récurrent'+(fixes.length>1?'s':'')+' · environ '+fk$(fixes.reduce((t,x)=>t+finParMois(x),0))+' par mois' : 'aucune entrée encore')+' — cliquer'},
     {k:'🧾 Taxes (TPS/TVQ)', m:M.OUT.filter(x=>x.qui==='TPS/TVQ').reduce((t,x)=>t+x.m,0), s:M.OUT.some(x=>x.qui==='TPS/TVQ') ? 'mis de côté maintenant — payé le '+taxes.map(t=>cvFmtDay(t.du)).join(' et le ') : 'déjà mis de côté dans le mois en cours'}];
@@ -22123,7 +22138,21 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
     <div className="fin-grille">
       <FinCarte k={'e'+M.m} i={0} ic="💰" titre="L'argent qui va rentrer" expl={'Les factures déjà envoyées que tes clients devraient te payer '+(decal===0 ? 'd\'ici la fin du mois' : 'en '+moisCourt(M.m))+'.'} total={M.tin} c="var(--success)" signe="+"
         badge={nbRetard ? nbRetard+' en retard' : null}
-        resume={entGr.length ? entGr.map(g=><FinBarre key={g.k} lib={(CLIENT_CODES[g.k] || g.k)+(g.n>1 ? ' · '+g.n+' factures' : '')} v={g.m} max={M.tin} c={g.retard ? 'var(--danger)' : 'var(--success)'} note={g.retard ? g.retard+' en retard' : ''}/>) : <div className="fin-vide">Aucun paiement attendu ce mois-là.</div>}
+        resume={<>{entGr.length ? entGr.map(g=>{ const L = recev.filter(x=>grpDe(nomClient(x))===g.k).sort((a,b)=>String(a.base).localeCompare(String(b.base))), o = entOuv===g.k, tot = arrondi(L.reduce((t,x)=>t+x.reste,0));
+            return <div key={g.k}><FinBarre lib={(o ? '▾ ' : '▸ ')+(CLIENT_CODES[g.k] || g.k)+(g.n>1 ? ' · '+g.n+' factures' : '')} v={g.m} max={M.tin} c={g.retard ? 'var(--danger)' : 'var(--success)'} note={(g.retard ? g.retard+' en retard · ' : '')+'en tout on te doit '+fk$(tot)+' — cliquer'} onClick={()=>setEntOuv(o ? null : g.k)}/>
+              <div className={'fin-det'+(o ? ' on' : '')}><div><div className="fin-projets">
+                {L.map(x=>{ const age = Math.round((new Date(auj+'T12:00:00') - new Date(x.base+'T12:00:00'))/864e5); return <div key={x.f.num} className="fin-recev-l">
+                  <span><b>#{x.f.num}</b> {g.k==='Particuliers' ? <span>{nomClient(x)} </span> : null}<span className="muted">{x.f.desc ? '· '+x.f.desc+' ' : ''}· envoyée le {cvFmtDay(x.base)}</span></span>
+                  <span style={{color:age>90 ? 'var(--danger)' : age>60 ? '#f0883e' : age>30 ? 'var(--warning)' : 'var(--muted)'}}>{age} j</span><b>{fk$(x.reste)}</b>
+                  <span className="fin-recev-a">{x.f.pdf && <a href={'https://drive.google.com/file/d/'+x.f.pdf+'/view'} target="_blank" rel="noopener" title="Ouvrir la facture">📄</a>}
+                    <button title="Relancer ce client pour cette facture" onClick={()=>relancer([x])}>📧</button>
+                    <button title="Ne pas compter (client qui ne paie pas)" onClick={()=>ecrire(null, ['douteux', String(x.f.num), String(x.reste), auj, nomClient(x)])}>✕</button></span></div>; })}
+                {g.k!=='Particuliers' && L.length>1 && <button className="btn btn-sm" style={{marginTop:4}} onClick={()=>relancer(L)}>📧 Relancer {CLIENT_CODES[g.k] || g.k} pour les {L.length} factures ({fk$(tot)})</button>}
+              </div></div></div></div>; }) : <div className="fin-vide">Aucun paiement attendu ce mois-là.</div>}
+          {recevDout.length>0 && <div className="fin-payer" style={{marginTop:2}}>
+            <div style={{display:'flex',justifyContent:'space-between',fontSize:12.5}}><b>🚫 Pas comptées (clients qui ne paient pas)</b><b className="muted">{fk$(recevDout.reduce((t,x)=>t+x.reste,0))}</b></div>
+            {recevDout.map(x=><div key={x.f.num} className="fin-recev-l"><span><b>#{x.f.num}</b> {nomClient(x)} <span className="muted">· envoyée le {cvFmtDay(x.base)}</span></span><span/><b className="muted">{fk$(x.reste)}</b>
+              <span className="fin-recev-a"><button title="Relancer" onClick={()=>relancer([x])}>📧</button><button title="Recompter dans ce qui va rentrer" onClick={()=>{ const d = douteux.find(d=>String(d.nom).trim()===String(x.f.num)) || douteux.find(d=>cvNorm((x.f.nom||'')+' '+(x.f.client||'')+' '+(x.f.desc||'')).includes(cvNorm(d.nom))); if(d) ecrire(d, ['douteux-retire', d.nom, String(d.montant), d.jour, d.note]); }}>↺</button></span></div>)}</div>}</>}
         detail={M.IN.map((x,i)=><FinLigne key={i} x={x} sens={1}/>)} pied="CRS paie à 60–90 jours · Payne, Ascension et particuliers à 30 jours."/>
       <FinCarte k={'s'+M.m} i={1} ic="💸" titre="L'argent qui va sortir" expl="Ce que tu vas payer : la paie des gars, tes dépenses fixes et les taxes." total={M.tout} c="var(--danger)" signe="−"
         resume={<>{sortGr.map(g=><FinBarre key={g.k} lib={g.k} v={g.m} max={Math.max(1, M.tout)} c="var(--danger)" note={g.s} onClick={g.clic ? ()=>{ setVoirFourn(!voirFourn); setVoirFixes(false); } : g.clicF ? ()=>{ setVoirFixes(!voirFixes); setVoirFourn(false); } : g.clicP ? ()=>{ setVoirPaie(!voirPaie); setVoirFixes(false); setVoirFourn(false); } : undefined}/>)}
@@ -22251,7 +22280,7 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
       <FinCarte k={'p'+M.m} i={3} ic="📈" titre="Est-ce que tes projets rapportent ?" expl="Ce que tu as chargé, moins ce que ça t'a coûté (matériel + vrai coût des gars). Avant tes frais fixes." total={profitTot} c={profitTot<0 ? 'var(--danger)' : 'var(--success)'} signe="" badge={margeTot!=null ? 'marge '+margeTot+' %' : null}
         resume={!pts ? <div className="fin-vide">Lecture de PunchPro…</div> : <>
           <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}><span className="fin-ong" style={{marginLeft:0}}>{[['an','Année fiscale'],['6','6 mois'],['3','3 mois'],['1','Ce mois']].map(([k,l])=><button key={k} className={perP===k ? 'on' : ''} onClick={()=>setPerP(k)}>{l}</button>)}</span>
-            <span className="muted" style={{fontSize:11}}>{libP} · {rent.length} projet{rent.length>1?'s':''}</span></div>
+            <span className="muted" style={{fontSize:11}}>{libP} · {rent.length} projet{rent.length>1?'s':''}{rentAF.length ? ' · '+rentAF.length+' pas encore facturés au complet (dans le détail)' : ''}</span></div>
           <div className="fin-equation">
             <div><span>Chargé</span><b style={{color:'var(--accent)'}}>{fk$(rentTot.fac)}</b></div><em>−</em>
             <div><span>Matériel</span><b style={{color:'var(--danger)'}}>{fk$(rent.reduce((t,x)=>t+x.mat,0))}</b></div><em>−</em>
@@ -22269,6 +22298,11 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
                 {g.L.slice().sort((a,b)=>b.fac-a.fac).map(x=><div key={x.c.code+x.j.id} className="fin-proj-l clic" onClick={()=>setFicheP(x)} title={(x.po ? 'PO '+cvMoney(x.po)+' · ' : '')+'matériel '+cvMoney(x.mat)+' · main-d\'œuvre '+cvMoney(x.mo)+' ('+String(x.h).replace('.',',')+' h)'+(x.tauxFac!=null ? ' · '+cvMoney(x.tauxFac)+'/h net vs 110 $' : '')}>
                   <span>{cvTitreJob(x.j)}</span><span>{fk$(x.fac)}</span><span>{fk$(x.mat+x.mo)}</span><b style={{color:x.profit<0 ? 'var(--danger)' : 'var(--success)'}}>{fk$(x.profit)} <small>{x.marge} %</small></b></div>)}
               </div></div></div></div>); })()}</>}
+        detail={rentAF.length ? <div className="fin-payer" style={{marginTop:0}}>
+            <div style={{fontSize:12.5}}><b>⏳ Pas encore facturés au complet · {rentAF.length} projet{rentAF.length>1?'s':''}</b></div>
+            <div className="muted" style={{fontSize:11}}>Des passages sont faits mais leur facture n'est pas encore envoyée (encore dans ton logiciel comptable). Ils ne sont pas dans les totaux plus haut, sinon ils auraient l'air de perdre de l'argent.</div>
+            {rentAF.slice().sort((a,b)=>b.nbAF-a.nbAF).map(x=><div key={x.c.code+x.j.id} className="fin-proj-l clic" style={{gridTemplateColumns:'1fr 64px 64px 92px'}} onClick={()=>setFicheP(x)}>
+              <span>{x.c.code!=='PART' && <b style={{color:'var(--accent)'}}>{x.c.code} </b>}{cvTitreJob(x.j)} <small style={{color:'var(--warning)'}}>· {x.nbAF} passage{x.nbAF>1?'s':''} à facturer</small></span><span>{fk$(x.fac)}</span><span>{fk$(x.mat+x.mo)}</span><b className="muted">{fk$(x.profit)}</b></div>)}</div> : null}
         pied={'Clique un client pour voir ses projets, puis un projet pour ouvrir sa fiche. Encore à facturer sur tes PO : '+fk$(resteFac)+' ('+aVenir.length+' projets).'}/>
     </div></>}
   </div>; }
