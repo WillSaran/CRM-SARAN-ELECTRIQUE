@@ -334,7 +334,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v767';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v768';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -21824,6 +21824,37 @@ const FIN_CSS = `
 .fin-taxe{background:var(--bg3);border-radius:10px;padding:8px 10px;font-size:12.5px;display:grid;gap:2px}
 .fin-taxe-l{display:flex;justify-content:space-between;gap:8px}.fin-taxe-l b{font-size:15px}
 `;
+/* v768 : fréquence d'une dépense fixe, gardée dans la colonne Jour : « 15 » = chaque mois le 15 ; « 1s:AAAA-MM-JJ » chaque semaine ; « 2s:AAAA-MM-JJ » aux 2 semaines ;
+   « 2m:15:AAAA-MM » aux 2 mois ; « 3m:29:AAAA-MM » aux 3 mois ; « 4m:… » aux 4 mois (à partir de la date ou du mois donné) */
+function finOccur(jour, de, a){ const J = String(jour||'').trim(), out = [];
+  let m = J.match(/^([12])s:(\d{4}-\d{2}-\d{2})$/);
+  if(m){ const pas = +m[1]*7; let t = m[2]; while(t < de){ t = finPlus(t, pas); } while(t <= a){ out.push(t); t = finPlus(t, pas); } return out; }
+  m = J.match(/^(\d+)m:(\d+):(\d{4}-\d{2})$/);
+  const jourDu = (mois, j) => mois+'-'+String(Math.max(1, Math.min(28, j))).padStart(2,'0');
+  const moisEntre = () => { const L = []; const d0 = new Date(de.slice(0,7)+'-01T12:00:00'); while(localDateStr(d0).slice(0,7) <= a.slice(0,7)){ L.push(localDateStr(d0).slice(0,7)); d0.setMonth(d0.getMonth()+1); } return L; };
+  if(m){ const n = +m[1], j = +m[2], [ya, ma] = m[3].split('-').map(Number);
+    moisEntre().forEach(mm=>{ const [y, mo] = mm.split('-').map(Number), diff = (y-ya)*12 + (mo-ma); if(diff>=0 && diff % n === 0){ const q = jourDu(mm, j); if(q>=de && q<=a) out.push(q); } }); return out; }
+  const j = parseInt(J,10) || 1; moisEntre().forEach(mm=>{ const q = jourDu(mm, j); if(q>=de && q<=a) out.push(q); }); return out; }
+const finFreqTxt = jour => { const J = String(jour||''); return /^1s:/.test(J) ? 'chaque semaine' : /^2s:/.test(J) ? 'aux 2 semaines' : /^2m:/.test(J) ? 'aux 2 mois, le '+J.split(':')[1] : /^3m:/.test(J) ? 'aux 3 mois, le '+J.split(':')[1] : /^4m:/.test(J) ? 'aux 4 mois, le '+J.split(':')[1] : 'chaque mois le '+(parseInt(J,10)||1); };
+/* v768 : « Registre des déboursés récurrents » de Gestion CMEQ (PDF) → dépenses fixes proposées (fréquence, montant, jour) */
+async function finLireRegistre(file){
+  const pages = await relevePdfPages(file), lignes = [];
+  pages.forEach(items=>{ const parY = {}; items.forEach(it=>{ const k = Math.round(it.y/3); (parY[k] = parY[k] || []).push(it); });
+    Object.keys(parY).sort((a,b)=>b-a).forEach(k=>lignes.push(parY[k].sort((a,b)=>a.x-b.x).map(it=>it.str).join(' ').replace(/\s+/g,' ').trim())); });
+  const tx = []; lignes.forEach(l=>{ if(!/^D[ée]bours[ée]/i.test(l)) return; const dates = l.match(/\d{2}-\d{2}-\d{4}/g) || [], l2 = l.replace(/\d{2}-\d{2}-\d{4}/g, ' | '), mt = l2.match(/\d{1,3}(?:[ \u00a0\u202f]\d{3})*,\d{2}/g) || [];
+    if(!dates.length || !mt.length) return; const dernier = mt[mt.length-1], ben = l2.slice(l2.lastIndexOf(dernier)+dernier.length).replace(/^[\s|]+/,'').trim(); if(!ben) return;
+    const [dd, mm, yy] = dates[0].split('-'); tx.push({date:yy+'-'+mm+'-'+dd, m:cvNum(dernier.replace(/[ \u00a0\u202f]/g,'').replace(',','.'))||0, ben}); });
+  const gr = {}; tx.forEach(t=>{ const k = cvNorm(t.ben); (gr[k] = gr[k] || {nom:t.ben, L:[]}).L.push(t); });
+  const auj = localDateStr(new Date()), special = /salaire|^das|revenu(canada|quebec)das|^ccq|tpstvq|^visa/;
+  return Object.entries(gr).map(([k, g])=>{ const L = g.L.sort((a,b)=>a.date.localeCompare(b.date)), der = L[L.length-1];
+    const iv = L.slice(1).map((t,i)=>Math.round((new Date(t.date) - new Date(L[i].date))/864e5)).filter(x=>x>3).sort((a,b)=>a-b), med = iv.length ? iv[Math.floor(iv.length/2)] : null;
+    const jourN = +der.date.slice(8,10), moisDer = der.date.slice(0,7);
+    const freq = med==null ? null : med<=9 ? '1s:'+der.date : med<=18 ? '2s:'+der.date : med<=40 ? String(jourN) : med<=75 ? '2m:'+jourN+':'+moisDer : med<=105 ? '3m:'+jourN+':'+moisDer : med<=135 ? '4m:'+jourN+':'+moisDer : null;
+    const recent = (new Date(auj) - new Date(der.date))/864e5 <= Math.max(70, (med||30)*1.6);
+    const sp = special.test(k);
+    return {k, nom:g.nom.replace(/\b\w/g, c=>c.toUpperCase()), n:L.length, m:der.m, der:der.date, freq, recent, special:sp, coche: !!freq && recent && !sp && der.m>=5,
+      note: sp ? (/visa/.test(k) ? 'paiement de carte (montant variable)' : 'déjà compté dans la paie / les taxes') : !freq ? 'pas assez régulier' : !recent ? 'plus payé depuis le '+cvFmtDay(der.date) : ''}; })
+    .sort((a,b)=>(b.coche-a.coche) || a.nom.localeCompare(b.nom,'fr')); }
 function FinCompte({v}){ const [x,setX]=useState(0), prec=useRef(0);
   useEffect(()=>{ const de = prec.current, a = v||0, t0 = performance.now(), D = 700; let raf;
     const pas = t => { const k = Math.min(1, (t-t0)/D), e = 1-Math.pow(1-k, 3); setX(de + (a-de)*e); if(k<1) raf = requestAnimationFrame(pas); else prec.current = a; };
@@ -21865,7 +21896,16 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
      Ligne : Type « payer » | Fournisseur | Total dû | Jour de paiement (du mois suivant) | {"c":courant,"30":…,"60":…,"90":…,"120":…,"au":date} */
   const payer = F.l.filter(x=>x.type==='payer').map(x=>{ let a = {}; try{ a = JSON.parse(x.note||'{}'); }catch(e){} return {...x, a}; }).filter(x=>x.montant>0.005);
   const payerAu = payer.map(x=>x.a.au||'').sort().pop() || '';
-  const [colle,setColle]=useState(null);
+  const [colle,setColle]=useState(null), [propos,setPropos]=useState(null), [voirFourn,setVoirFourn]=useState(false), [fournOuv,setFournOuv]=useState(null);
+  /* v768 : factures fournisseurs reçues (Dubo, Lumen… lues dans les courriels), regroupées par fournisseur pour un mois */
+  const achMois = mm => (d.achats||[]).filter(a=>String(a.date||a.recue||'').slice(0,7)===mm);
+  const parFourn = L => { const g = {}; L.forEach(a=>{ const k = a.fournisseur||'?'; (g[k] = g[k] || {f:k, n:0, tot:0, L:[]}); g[k].n++; g[k].tot = arrondi(g[k].tot + (a.total || a.st*1.14975 || 0)); g[k].L.push(a); }); return Object.values(g).sort((a,b)=>b.tot-a.tot); };
+  const importerRegistre = async file => { if(!file) return; setOcc(true); try{ const L = await finLireRegistre(file); if(!L.length) alert('Je n\'ai trouvé aucun déboursé dans ce PDF.'); else setPropos(L.map(x=>({...x, deja: fixes.some(f=>cvNorm(f.nom)===x.k)}))); }catch(e){ alert('Lecture du PDF impossible : '+(e.message||e)); } setOcc(false); };
+  const ajouterPropos = async () => { setOcc(true); try{ if(!F.existe) await ensureSheetsExist(id, [{name:FIN_ONGLET, headers:['Type','Nom','Montant','Jour','Note','Mis à jour']}]);
+      const quand = new Date().toLocaleString('fr-CA');
+      for(const x of propos.filter(p=>p.coche)){ const f = fixes.find(y=>cvNorm(y.nom)===x.k), L = ['fixe', x.nom, String(x.m), x.freq, (f && f.note) || 'du registre des déboursés', quand];
+        if(f) await sheetsUpdateRow(id, FIN_ONGLET, f.row, L); else await sheetsAppendRow(id, FIN_ONGLET, L); }
+      await lire(true); setPropos(null); }catch(e){ alert('Erreur : '+apiErrMsg(e)); } setOcc(false); };
   const lireColle = t => String(t||'').split(/\r?\n/).map(l=>{ const nums = l.match(/-?\d{1,3}(?:[ \u00a0\u202f]\d{3})*,\d{2}/g) || []; if(nums.length<2) return null;
       const nom = l.slice(0, l.indexOf(nums[0])).replace(/[:|].*$/,'').replace(/\s{2,}.*/,'').trim(); if(!nom || /^total|fournisseurs?$/i.test(nom)) return null;
       const n = nums.map(x=>cvNum(x.replace(/[ \u00a0\u202f]/g,'').replace(',','.'))||0); return {nom, total:n[0], c:n[1]||0, j30:n[2]||0, j60:n[3]||0, j90:n[4]||0, j120:n[5]||0}; }).filter(Boolean);
@@ -21901,11 +21941,13 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
   const mouvements = (de, a) => { const IN = [], OUT = [];
     recev.forEach(x=>{ const q = x.prevu < auj ? auj : x.prevu; if(q>=de && q<=a) IN.push({quand:q, qui:nomClient(x), quoi:'#'+x.f.num+(x.f.desc ? ' '+x.f.desc : ''), m:x.reste, retard:x.retard, note:x.retard ? 'en retard' : x.code==='CRS' ? 'au plus tard '+cvFmtDay(x.max) : ''}); });
     if(paie && paie.total){ const jeudis = []; for(let t = de; t<=a; t = finPlus(t, 1)){ if(new Date(t+'T12:00:00').getDay()===4) jeudis.push(t); } if(jeudis.length) OUT.push({quand:jeudis[0], qui:'Paie', quoi:jeudis.length+' jeudi'+(jeudis.length>1?'s':'')+' × '+cvMoney(paie.total)+' (estimé)', m:arrondi(paie.total*jeudis.length), paie:true}); }
+    if(!payer.length){ const m = a.slice(0,7), d0 = new Date(m+'-01T12:00:00'); d0.setMonth(d0.getMonth()-1); const prec = localDateStr(d0).slice(0,7), q0 = m+'-15';
+      parFourn(achMois(prec)).forEach(g=>{ const q = q0 < de ? de : q0; if(q>=de && q<=a) OUT.push({quand:q, qui:g.f, quoi:g.n+' facture'+(g.n>1?'s':'')+' reçue'+(g.n>1?'s':'')+' en '+new Date(prec+'-15T12:00:00').toLocaleDateString('fr-CA',{month:'long'})+' (estimé, payé vers le 15)', m:g.tot, fourn:true}); }); }
     payer.forEach(x=>{ const vieux = arrondi((+x.a['30']||0)+(+x.a['60']||0)+(+x.a['90']||0)+(+x.a['120']||0)), cour = arrondi(x.a.c!=null ? +x.a.c : x.montant - vieux), j = Math.max(1, Math.min(28, parseInt(x.jour,10)||15));
       if(vieux>0 && de===auj) OUT.push({quand:auj, qui:x.nom, quoi:'factures de plus de 30 jours — à payer maintenant', m:vieux, fourn:true, retard:true});
       const q = (()=>{ const d0 = new Date((x.a.au||auj).slice(0,7)+'-01T12:00:00'); d0.setMonth(d0.getMonth()+1); return localDateStr(d0).slice(0,8)+String(j).padStart(2,'0'); })();
       if(cour>0 && (q>=de && q<=a || (de===auj && q<auj))) OUT.push({quand:q<auj ? auj : q, qui:x.nom, quoi:'achats du mois (courant) — payé le '+j, m:cour, fourn:true}); });
-    fixes.forEach(x=>{ const j = Math.max(1, Math.min(28, parseInt(x.jour,10)||1)); const mm = new Set([de.slice(0,7), a.slice(0,7)]); mm.forEach(m=>{ const q = m+'-'+String(j).padStart(2,'0'); if(q>=de && q<=a) OUT.push({quand:q, qui:x.nom, quoi:x.note||'Dépense fixe', m:x.montant, fixe:x}); }); });
+    fixes.forEach(x=>{ finOccur(x.jour, de, a).forEach(q=>OUT.push({quand:q, qui:x.nom, quoi:(x.note||'Dépense fixe')+' · '+finFreqTxt(x.jour), m:x.montant, fixe:x})); });
     /* v765 : les taxes sortent dans le mois en cours, comme de l'argent à mettre de côté (il n'est pas à toi) — pas recomptées le mois où on les paie */
     if(de===auj) taxes.forEach(t=>{ if(t.net>0) OUT.push({quand:auj, qui:'TPS/TVQ', quoi:(t.enCours ? 'trimestre en cours (à date)' : 'trimestre passé')+' — à payer le '+cvFmtDay(t.du), m:t.net}); });
     IN.sort((x,y)=>String(x.quand).localeCompare(String(y.quand))); OUT.sort((x,y)=>String(x.quand).localeCompare(String(y.quand)));
@@ -21928,7 +21970,8 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
   const moisCourt = m => new Date(m+'-15T12:00:00').toLocaleDateString('fr-CA', {month:'long'});
   const groupes = (L, cle) => { const g = {}; L.forEach(x=>{ const k = cle(x); (g[k] = g[k] || {k, m:0, n:0, retard:0}); g[k].m += x.m; g[k].n++; if(x.retard) g[k].retard++; }); return Object.values(g).sort((a,b)=>b.m-a.m); };
   const entGr = groupes(M.IN, x=>x.qui.length>18 ? 'Particuliers' : (CLIENT_CODES[x.qui] ? x.qui : (/^[A-Z]{2,5}$/.test(x.qui) ? x.qui : 'Particuliers')));
-  const sortGr = [{k:'🏪 Fournisseurs', m:M.OUT.filter(x=>x.fourn).reduce((t,x)=>t+x.m,0), s:payer.length ? 'comptes à payer au '+cvFmtDay(payerAu)+(M.OUT.some(x=>x.fourn && x.retard) ? ' · dont plus de 30 jours' : '') : 'colle ton âge des comptes à payer (Gestion CMEQ)'},
+  const fournM = parFourn(achMois(M.m));
+  const sortGr = [{k:'🏪 Fournisseurs', clic:true, m:M.OUT.filter(x=>x.fourn).reduce((t,x)=>t+x.m,0), s:(payer.length ? 'comptes à payer au '+cvFmtDay(payerAu)+(M.OUT.some(x=>x.fourn && x.retard) ? ' · dont plus de 30 jours' : '') : 'factures du mois passé, payées ce mois-ci (estimé)')+' · reçues en '+moisCourt(M.m)+' : '+fournM.reduce((t,g)=>t+g.n,0)+' factures, '+fk$(fournM.reduce((t,g)=>t+g.tot,0))+' — cliquer'},
     {k:'👷 Paie des gars', m:M.OUT.filter(x=>x.paie).reduce((t,x)=>t+x.m,0), s:(M.OUT.find(x=>x.paie)||{}).quoi||''},
     {k:'🔁 Dépenses fixes', m:M.OUT.filter(x=>x.fixe).reduce((t,x)=>t+x.m,0), s:fixes.length ? fixes.length+' dépense'+(fixes.length>1?'s':'') : 'aucune entrée encore'},
     {k:'🧾 Taxes (TPS/TVQ)', m:M.OUT.filter(x=>x.qui==='TPS/TVQ').reduce((t,x)=>t+x.m,0), s:M.OUT.some(x=>x.qui==='TPS/TVQ') ? 'mis de côté maintenant — payé le '+taxes.map(t=>cvFmtDay(t.du)).join(' et le ') : 'déjà mis de côté dans le mois en cours'}];
@@ -21977,13 +22020,29 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
         resume={entGr.length ? entGr.map(g=><FinBarre key={g.k} lib={(CLIENT_CODES[g.k] || g.k)+(g.n>1 ? ' · '+g.n+' factures' : '')} v={g.m} max={M.tin} c={g.retard ? 'var(--danger)' : 'var(--success)'} note={g.retard ? g.retard+' en retard' : ''}/>) : <div className="fin-vide">Aucun paiement attendu ce mois-là.</div>}
         detail={M.IN.map((x,i)=><FinLigne key={i} x={x} sens={1}/>)} pied="CRS paie à 60–90 jours · Payne, Ascension et particuliers à 30 jours."/>
       <FinCarte k={'s'+M.m} i={1} ic="💸" titre="L'argent qui va sortir" expl="Ce que tu vas payer : la paie des gars, tes dépenses fixes et les taxes." total={M.tout} c="var(--danger)" signe="−"
-        resume={sortGr.map(g=><FinBarre key={g.k} lib={g.k} v={g.m} max={Math.max(1, M.tout)} c="var(--danger)" note={g.s}/>)}
+        resume={<>{sortGr.map(g=><FinBarre key={g.k} lib={g.k} v={g.m} max={Math.max(1, M.tout)} c="var(--danger)" note={g.s} onClick={g.clic ? ()=>setVoirFourn(!voirFourn) : undefined}/>)}
+          <div className={'fin-det'+(voirFourn?' on':'')}><div><div className="fin-payer" style={{marginTop:0}}>
+            <b style={{fontSize:12.5}}>🏪 Factures fournisseurs reçues en {moisCourt(M.m)}</b>
+            {!fournM.length && <div className="muted" style={{fontSize:12}}>Aucune facture fournisseur reçue ce mois-là.</div>}
+            {fournM.map(g=><div key={g.f}><div className="fin-payer-l" style={{cursor:'pointer'}} onClick={()=>setFournOuv(fournOuv===g.f ? null : g.f)}><span>{fournOuv===g.f ? '▾' : '▸'} <b>{g.f}</b> <span className="muted">· {g.n} facture{g.n>1?'s':''}</span></span><span/><b>{fk$(g.tot)}</b></div>
+              {fournOuv===g.f && <div style={{margin:'2px 0 4px 16px',fontSize:11.5,display:'grid',gap:1}}>{g.L.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(a=><div key={a.num} style={{display:'flex',gap:6}}><span className="muted">{cvFmtDay(String(a.date||a.recue).slice(0,10))}</span><span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>#{a.num}{a.ref ? ' · '+a.ref : ''}</span>{a.pdf && <a href={'https://drive.google.com/file/d/'+a.pdf+'/view'} target="_blank" rel="noopener" style={{color:'var(--accent)'}}>PDF</a>}<b>{fk$(a.total || a.st*1.14975)}</b></div>)}</div>}</div>)}
+            {fournM.length>0 && <div style={{textAlign:'right',fontSize:12}}>Total du mois : <b>{fk$(fournM.reduce((t,g)=>t+g.tot,0))}</b> <span className="muted">taxes incluses</span></div>}</div></div></div></>}
         detail={<>{M.OUT.map((x,i)=><div key={i} onClick={x.paie ? ()=>setVoirPaie(!voirPaie) : x.fixe ? ()=>setNvFixe({row:x.fixe.row, nom:x.fixe.nom, m:String(x.fixe.montant), jour:x.fixe.jour, note:x.fixe.note}) : undefined} style={{cursor:(x.paie||x.fixe) ? 'pointer' : 'default'}}><FinLigne x={x} sens={-1}/>
             {x.paie && voirPaie && paie && <div className="fin-paie">{paie.lignes.map(g=><div key={g.nom}><span>{g.nom}{g.source!=='dossier' ? ' *' : ''}</span><span className="muted">{String(g.h).replace('.',',')} h × {cvMoney(g.coutH)}</span><b>{fk$(g.cout)}</b></div>)}
               <div className="muted">Heures : moyenne des 4 dernières semaines · coût réel de chaque gars (dossier de paie, taux CCQ électricien commercial)</div></div>}</div>)}
           {nvFixe ? <div className="fin-fixe"><input placeholder="À qui (ex. Assurances)" value={nvFixe.nom} onChange={e=>setNvFixe({...nvFixe, nom:e.target.value})}/><input type="number" step="0.01" placeholder="Montant" value={nvFixe.m} onChange={e=>setNvFixe({...nvFixe, m:e.target.value})}/><input type="number" min="1" max="28" title="Jour du mois" value={nvFixe.jour} onChange={e=>setNvFixe({...nvFixe, jour:e.target.value})}/>
               <input placeholder="Pourquoi" value={nvFixe.note} onChange={e=>setNvFixe({...nvFixe, note:e.target.value})}/><button className="btn btn-sm btn-p" disabled={occ || !nvFixe.nom.trim() || !cvNum(nvFixe.m)} onClick={async()=>{ await ecrire(nvFixe.row ? nvFixe : null, ['fixe', nvFixe.nom.trim(), String(cvNum(nvFixe.m)), String(nvFixe.jour||1), nvFixe.note.trim()]); setNvFixe(null); }}>OK</button><button className="btn btn-sm" onClick={()=>setNvFixe(null)}>✕</button></div>
             : <button className="btn btn-sm" style={{marginTop:6}} onClick={()=>setNvFixe({nom:'', m:'', jour:'1', note:''})}>+ Ajouter une dépense fixe (loyer, camions, assurances…)</button>}
+          <div className="fin-payer">
+            <div style={{display:'flex',alignItems:'center',gap:6}}><b style={{fontSize:12.5}}>📄 Registre des déboursés récurrents</b>
+              <label className="btn btn-sm" style={{marginLeft:'auto',padding:'0 7px',fontSize:11.5,cursor:'pointer'}}>{occ ? '…' : 'Importer le PDF'}<input type="file" accept="application/pdf" style={{display:'none'}} onChange={e=>{ importerRegistre(e.target.files[0]); e.target.value=''; }}/></label></div>
+            <div className="muted" style={{fontSize:11}}>Le PDF de Gestion CMEQ : le CRM trouve tes paiements qui reviennent (camions, BDC, assurances…), leur montant et leur fréquence.</div>
+            {propos && <div style={{display:'grid',gap:2,marginTop:4}}>
+              {propos.map((x,i)=><label key={x.k} style={{display:'grid',gridTemplateColumns:'18px 1fr auto',gap:6,alignItems:'baseline',fontSize:12,opacity:x.coche ? 1 : .6}}>
+                <input type="checkbox" style={{width:'auto'}} checked={x.coche} onChange={e=>setPropos(propos.map((y,j)=>j===i ? {...y, coche:e.target.checked} : y))}/>
+                <span><b>{x.nom}</b> <span className="muted">· {x.freq ? finFreqTxt(x.freq) : 'irrégulier'} · {x.n} fois{x.note ? ' · '+x.note : ''}{x.deja ? ' · déjà là (sera mis à jour)' : ''}</span></span><b>{fk$(x.m)}</b></label>)}
+              <div style={{display:'flex',gap:6,marginTop:4}}><button className="btn btn-sm btn-p" disabled={occ || !propos.some(x=>x.coche && x.freq)} onClick={ajouterPropos}>Ajouter aux dépenses fixes ({propos.filter(x=>x.coche && x.freq).length})</button><button className="btn btn-sm" onClick={()=>setPropos(null)}>Annuler</button></div></div>}
+          </div>
           <div className="fin-payer">
             <div style={{display:'flex',alignItems:'baseline',gap:6}}><b style={{fontSize:12.5}}>🏪 Comptes à payer (Gestion CMEQ)</b><span className="muted" style={{fontSize:11}}>{payerAu ? 'au '+cvFmtDay(payerAu) : 'pas encore entrés'}</span>
               {colle==null && <button className="btn btn-sm" style={{marginLeft:'auto',padding:'0 7px',fontSize:11.5}} onClick={()=>setColle('')}>{payer.length ? 'Mettre à jour' : 'Entrer'}</button>}</div>
@@ -21995,7 +22054,7 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
               {lireColle(colle).length>0 && <div style={{fontSize:11.5}}>{lireColle(colle).map((l,i)=><div key={i}>✓ <b>{l.nom}</b> · total {fk$(l.total)} · courant {fk$(l.c)}{l.j30 ? ' · 30 j '+fk$(l.j30) : ''}{(l.j60+l.j90+l.j120) ? ' · 60 j + '+fk$(l.j60+l.j90+l.j120) : ''}</div>)}</div>}
               <div style={{display:'flex',gap:6}}><button className="btn btn-sm btn-p" disabled={occ || !lireColle(colle).length} onClick={()=>enregistrerPayer(lireColle(colle))}>Enregistrer ({lireColle(colle).length})</button><button className="btn btn-sm" onClick={()=>setColle(null)}>Annuler</button></div></div>}
             <div className="muted" style={{fontSize:11}}>Les factures de plus de 30 jours sortent maintenant ; le courant sort le mois suivant, au jour choisi.</div></div></>}
-        ouvrir={!!nvFixe || voirPaie || colle!=null}/>
+        ouvrir={!!nvFixe || voirPaie || colle!=null || !!propos}/>
       <FinCarte k={'t'+M.m} i={2} ic="🧾" titre="Les taxes à mettre de côté" expl="La TPS et la TVQ que tu as chargées à tes clients, moins celles que tu as payées sur tes achats. Cet argent-là n'est pas à toi." total={taxes.reduce((t,x)=>t+Math.max(0,x.net),0)} c="var(--warning)" signe=""
         resume={taxes.length ? taxes.map(t=><div key={t.a} className="fin-taxe"><div><b>{t.enCours ? 'Trimestre en cours' : 'Trimestre passé'}</b><span className="muted"> · {cvFmtDay(t.a)} au {cvFmtDay(t.b)}</span></div>
             <div className="fin-taxe-l"><span>TPS {fk$(t.tps)} + TVQ {fk$(t.tvq)}</span><b>{fk$(t.net)}</b></div>
