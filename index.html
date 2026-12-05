@@ -342,7 +342,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v791';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v792';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -12786,11 +12786,21 @@ async function docPdfBase64(html){
     const canvas = await window.html2canvas(dd.body, {scale:2, useCORS:true, logging:false, backgroundColor:'#ffffff', windowWidth:816, width:816});
     const J = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
     const pdf = new J({unit:'pt', format:'letter', orientation:'portrait'}), W = pdf.internal.pageSize.getWidth(), Hp = pdf.internal.pageSize.getHeight();
-    const hPx = Math.floor(canvas.width * Hp / W);
-    for(let y=0, i=0; y<canvas.height; y+=hPx, i++){
-      const c = document.createElement('canvas'); c.width = canvas.width; c.height = Math.min(hPx, canvas.height-y);
+    /* v792 : marges haut/bas sur chaque page et coupures intelligentes — jamais au milieu d'une photo, d'une ligne de texte ou d'une rangée de tableau */
+    const k = canvas.width / 816, MARGE = 34, Hc = 1056 - 2*MARGE, haut = dd.body.getBoundingClientRect().top;
+    const blocs = [], ajB = (t, b) => { if(b - t > 2 && b - t < Hc - 10) blocs.push([t - haut, b - haut]); };
+    dd.body.querySelectorAll('img,figure,svg,canvas,tr,video,.ph,.kpi,.perte,.ph-g,.ph-eg,h1,h2,h3').forEach(el=>{ const r = el.getBoundingClientRect(); ajB(r.top - 2, r.bottom + (/^H[1-3]$/.test(el.tagName) ? 60 : 2)); });
+    const tw = dd.createTreeWalker(dd.body, NodeFilter.SHOW_TEXT), rg = dd.createRange();
+    for(let nd = tw.nextNode(); nd; nd = tw.nextNode()){ if(!nd.nodeValue.trim()) continue; rg.selectNodeContents(nd); for(const r of rg.getClientRects()) ajB(r.top - 1, r.bottom + 1); }
+    const totCss = canvas.height / k, coupes = [0];
+    while(totCss - coupes[coupes.length-1] > Hc){ const y0 = coupes[coupes.length-1]; let y = y0 + Hc, bouge = true;
+      while(bouge){ bouge = false; for(const [t,b] of blocs) if(t < y && b > y && t > y0 + 80){ y = t; bouge = true; } }
+      coupes.push(y > y0 + 80 ? y : y0 + Hc); }
+    coupes.push(totCss);
+    for(let i=0; i<coupes.length-1; i++){ const y = Math.round(coupes[i]*k), h = Math.round(coupes[i+1]*k) - y; if(h <= 0) continue;
+      const c = document.createElement('canvas'); c.width = canvas.width; c.height = h;
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(canvas, 0, -y);
-      if(i) pdf.addPage(); pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, W, c.height * W / c.width); }
+      if(i) pdf.addPage(); pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, i ? MARGE * W / 816 : 0, W, h * W / c.width); }
     return pdf.output('datauristring').split(',')[1];
   } finally { ifr.remove(); } }
 // v202 : envoyer un courriel avec Gmail (de toi à toi) — texte + pièce jointe facultative {nom, type, base64}
