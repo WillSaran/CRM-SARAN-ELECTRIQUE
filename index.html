@@ -342,7 +342,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v799';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v800';   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -24101,6 +24101,72 @@ function ThorChat({cfg, refreshKey, aller, onClose}){
   </div>;
 }
 
+/* v800 : onglet « Documents » — ta bibliothèque de référence (Code électrique, normes, fiches techniques, guides…).
+   Les fichiers vivent dans TON Drive, dans un dossier « CRM - Documents » que le CRM crée lui-même (marqué crmDocs),
+   jamais dans le dépôt GitHub (public). Clic = aperçu dans le CRM ; gros PDF OK (téléversement par morceaux). */
+let DOCS_DOSSIER = null;
+async function docsDossier(){
+  if(DOCS_DOSSIER) return DOCS_DOSSIER;
+  const q = encodeURIComponent("appProperties has { key='crmDocs' and value='1' } and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const l = await driveFetch('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id)&pageSize=1');
+  if(l.files && l.files[0]) return (DOCS_DOSSIER = l.files[0].id);
+  const c = await driveFetch('https://www.googleapis.com/drive/v3/files?fields=id', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name:'CRM - Documents', mimeType:'application/vnd.google-apps.folder', parents:['root'], appProperties:{crmDocs:'1'}})});
+  return (DOCS_DOSSIER = c.id);
+}
+async function docsTeleverser(f, dossier, onPct){
+  const tok = window.gapi.client.getToken() && window.gapi.client.getToken().access_token;
+  const init = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {method:'POST',
+    headers:{Authorization:'Bearer '+tok, 'Content-Type':'application/json; charset=UTF-8', 'X-Upload-Content-Type':f.type||fichierTypeDe(f.name), 'X-Upload-Content-Length':String(f.size)},
+    body: JSON.stringify({name:f.name, parents:[dossier]})});
+  if(!init.ok) throw new Error('Drive '+init.status+' '+(await init.text().catch(()=>'')).slice(0,120));
+  const url = init.headers.get('Location'); if(!url) throw new Error('Drive : adresse de téléversement manquante');
+  return new Promise((ok, ko)=>{ const x = new XMLHttpRequest(); x.open('PUT', url); x.setRequestHeader('Content-Type', f.type||fichierTypeDe(f.name));
+    x.upload.onprogress = e => { if(e.lengthComputable && onPct) onPct(Math.round(e.loaded/e.total*100)); };
+    x.onload = () => x.status<300 ? ok(JSON.parse(x.responseText||'{}')) : ko(new Error('Drive '+x.status));
+    x.onerror = () => ko(new Error('Réseau coupé pendant le téléversement')); x.send(f); });
+}
+function DocumentsView({toast}){
+  const [docs,setDocs]=useState(null), [err,setErr]=useState(''), [q,setQ]=useState(''), [envoi,setEnvoi]=useState(''), [dossier,setDossier]=useState('');
+  const fichierRef = useRef(null);
+  const charger = async () => { setErr('');
+    try{ const d = await docsDossier(); setDossier(d);
+      const r = await driveFetch('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent("'"+d+"' in parents and trashed=false")+'&orderBy=name&pageSize=500&fields=files(id,name,mimeType,size,modifiedTime)');
+      setDocs(r.files||[]); }
+    catch(e){ setErr(String(e.message||e)); setDocs([]); } };
+  useEffect(()=>{ charger(); },[]);
+  const ajouter = async fichiers => { const l = [...(fichiers||[])]; if(!l.length) return;
+    try{ const d = dossier || await docsDossier();
+      for(let i=0;i<l.length;i++){ const f = l[i]; setEnvoi('« '+f.name+' » — 0 %'); await docsTeleverser(f, d, p=>setEnvoi('« '+f.name+' » — '+p+' %'+(l.length>1 ? ' ('+(i+1)+'/'+l.length+')' : ''))); }
+      toast && toast(l.length+' document'+(l.length>1?'s':'')+' ajouté'+(l.length>1?'s':'')+'.','ok'); }
+    catch(e){ toast && toast('Téléversement : '+(e.message||e),'err'); }
+    setEnvoi(''); if(fichierRef.current) fichierRef.current.value=''; charger(); };
+  const norm = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+  const liste = (docs||[]).filter(f=>!q || norm(f.name).includes(norm(q)));
+  const taille = n => !n ? '' : n>1e6 ? (n/1e6).toFixed(1).replace('.',',')+' Mo' : Math.max(1,Math.round(n/1e3))+' Ko';
+  const icone = m => /pdf/.test(m) ? '📕' : /image/.test(m) ? '🖼️' : /folder/.test(m) ? '📂' : /sheet|excel/.test(m) ? '📗' : /document|word/.test(m) ? '📘' : '📄';
+  return <div onDragOver={e=>e.preventDefault()} onDrop={e=>{ e.preventDefault(); ajouter(e.dataTransfer.files); }}>
+    <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:14}}>
+      <h2 className="fh" style={{margin:0}}>📚 Documents</h2>
+      <input placeholder="Chercher un document…" value={q} onChange={e=>setQ(e.target.value)} style={{flex:'1 1 200px',maxWidth:340}}/>
+      <input ref={fichierRef} type="file" multiple style={{display:'none'}} onChange={e=>ajouter(e.target.files)}/>
+      <button className="btn btn-sm btn-p" disabled={!!envoi} onClick={()=>fichierRef.current && fichierRef.current.click()}>＋ Ajouter un document</button>
+      {dossier && <a className="btn btn-sm" data-drive="1" href={'https://drive.google.com/drive/folders/'+dossier} target="_blank" rel="noopener">↗ Dossier dans Drive</a>}
+    </div>
+    {envoi && <div className="card" style={{marginBottom:12,fontSize:13}}>⬆ Téléversement {envoi}</div>}
+    {err && <div className="card" style={{borderColor:'var(--danger)',color:'var(--danger)',marginBottom:12,fontSize:13}}>{err}{/Permission/.test(err) ? ' — clique « Reconnecter » ou reconnecte-toi à Google pour donner l\'accès Drive.' : ''}</div>}
+    {docs===null ? <div className="muted">Chargement…</div>
+      : !docs.length ? <div className="card muted" style={{fontSize:13.5}}>Aucun document pour l'instant. Clique « ＋ Ajouter un document » ou glisse un PDF ici (ex. le Code électrique).</div>
+      : <div className="card" style={{padding:0}}>{liste.map(f=><div key={f.id} onClick={()=>APERCU_DRIVE && APERCU_DRIVE({id:f.id, dossier:/folder/.test(f.mimeType), titre:f.name})}
+          style={{display:'flex',alignItems:'center',gap:10,padding:'10px 14px',borderBottom:'1px solid var(--border)',cursor:'pointer'}}>
+          <span style={{fontSize:20}}>{icone(f.mimeType)}</span>
+          <span style={{flex:1,fontWeight:600,fontSize:13.5}}>{f.name.replace(/\.pdf$/i,'')}</span>
+          <span className="muted" style={{fontSize:11.5}}>{taille(+f.size)}</span>
+          <span className="muted" style={{fontSize:11.5,minWidth:78,textAlign:'right'}}>{String(f.modifiedTime||'').slice(0,10)}</span></div>)}
+        {!liste.length && <div className="muted" style={{padding:14,fontSize:13}}>Rien ne correspond à « {q} ».</div>}</div>}
+    <div className="muted" style={{fontSize:11.5,marginTop:10}}>Les documents restent privés dans ton Drive (dossier « CRM - Documents »). Astuce : glisse-dépose des fichiers n'importe où sur cette page.</div>
+  </div>;
+}
 function App(){
   const [cfg,setCfg]=useState(loadCfg);
   const [ready,setReady]=useState(false);
@@ -24207,7 +24273,8 @@ function App(){
     {id:'appelsService',icon:'🔧',label:'Appels de service'},
     {id:'courriels',icon:'✉️',label:'Courriels'},
     {id:'heures',icon:'👷',label:'Employés'},
-    {id:'produits',icon:'📦',label:'Inventaire'},   // v275 : Inventaire = Catalogue (ex-Produits) + Inventaire (ex-Stock)
+    {id:'produits',icon:'📦',label:'Inventaire'},
+    {id:'documents',icon:'📚',label:'Documents'},   // v800 : bibliothèque (Code électrique, normes, fiches)   // v275 : Inventaire = Catalogue (ex-Produits) + Inventaire (ex-Stock)
     {id:'reglages',icon:'⚙️',label:'Réglages'}
   ];
 
@@ -24265,6 +24332,7 @@ function App(){
         {nav==='appelsService' && <AppelsServiceSection key={'as'+navKey} cfg={effectiveCfg} data={data} toast={show} refreshKey={refreshKey} onNavigate={setNav}/>}
         {nav==='commandes' && <CommandesView key={'bc'+navKey} cfg={effectiveCfg} toast={show} refreshKey={refreshKey}/>}
         {(nav==='produits' || nav==='stock') && <InventaireSection key={'inv'+navKey} initial={nav==='stock' ? 'inventaire' : ''} cfg={effectiveCfg} toast={show} data={data}/>}
+        {nav==='documents' && <DocumentsView key={'doc'+navKey} toast={show}/>}
         {nav==='reglages' && <SettingsView cfg={cfg} setCfg={setCfg} toast={show}/>}
         </Parechoc>
       </div>
