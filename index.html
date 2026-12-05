@@ -334,7 +334,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v774';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v775';   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -21913,7 +21913,7 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
      Ligne : Type « payer » | Fournisseur | Total dû | Jour de paiement (du mois suivant) | {"c":courant,"30":…,"60":…,"90":…,"120":…,"au":date} */
   const payer = F.l.filter(x=>x.type==='payer').map(x=>{ let a = {}; try{ a = JSON.parse(x.note||'{}'); }catch(e){} return {...x, a}; }).filter(x=>x.montant>0.005);
   const payerAu = payer.map(x=>x.a.au||'').sort().pop() || '';
-  const [ongTax,setOngTax]=useState('tps');
+  const [ongTax,setOngTax]=useState('tps'), [perP,setPerP]=useState('an');
   const [grpOuv,setGrpOuv]=useState(null), [voirFixes,setVoirFixes]=useState(false), [edF,setEdF]=useState(null);
   const [colle,setColle]=useState(null), [propos,setPropos]=useState(null), [voirFourn,setVoirFourn]=useState(false), [fournOuv,setFournOuv]=useState(null);
   /* v768 : factures fournisseurs reçues (Dubo, Lumen… lues dans les courriels), regroupées par fournisseur pour un mois */
@@ -22024,7 +22024,10 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
   // ── projets
   const aVenir = []; Object.values(clients).forEach(c=>(c.jobs||[]).forEach(j=>{ if(!j.po || ['done','archive'].includes(j.status)) return;
     const fin = cvFinancesPO(j, d.registry, factures), po = fin.reduce((t,x)=>t+(x.ht||0),0), fac = fin.reduce((t,x)=>t+x.total,0); if(po>0 && po-fac>1) aVenir.push({c, j, reste:arrondi(po-fac)}); }));
-  const rent = []; if(pts) Object.values(clients).forEach(c=>(c.jobs||[]).forEach(j=>{ if(!(j.billed>0) || !j.last || j.last < finPlus(auj, -120)) return;
+  /* v775 : période des projets — année fiscale (1er juillet au 30 juin, par défaut), 6 mois, 3 mois ou ce mois-ci */
+  const debutP = perP==='an' ? (+auj.slice(5,7)>=7 ? auj.slice(0,4) : String(+auj.slice(0,4)-1))+'-07-01' : perP==='1' ? auj.slice(0,7)+'-01' : (()=>{ const d0 = new Date(auj+'T12:00:00'); d0.setMonth(d0.getMonth()-(+perP)); return localDateStr(d0); })();
+  const libP = perP==='an' ? 'année fiscale depuis le '+cvFmtDay(debutP)+' '+debutP.slice(0,4)+' (fin au 30 juin)' : perP==='1' ? 'projets actifs ce mois-ci' : 'projets des '+perP+' derniers mois';
+  const rent = []; if(pts) Object.values(clients).forEach(c=>(c.jobs||[]).forEach(j=>{ if(!(j.billed>0) || !j.last || j.last < debutP) return;
     let mat = 0; try{ mat = cvMateriel(j, d.achats||[]).total||0; }catch(e){}
     const L = thorHeuresProjet(ppd, j), h = L.reduce((t,l)=>t+l.heures,0), mo = L.reduce((t,l)=>t+l.heures*(thorCoutEmploye(couts, l.nom).coutH + THOR_EQUIP_H),0), profit = arrondi(j.billed-mat-mo);
     rent.push({c, j, fac:j.billed, mat:arrondi(mat), mo:arrondi(mo), po:cvFinancesPO(j, d.registry, factures).reduce((t,x)=>t+(x.ht||0),0), profit, marge:Math.round(profit/j.billed*100), h, tauxFac: h ? arrondi((j.billed-mat)/h) : null}); }));
@@ -22215,8 +22218,10 @@ function Finances({cfg, refreshKey}){   /* v763 : vue compacte, au mois — tout
             <div className="fin-taxe-l"><span>TPS {fk$(t.tps)} + TVQ {fk$(t.tvq)}</span><b>{fk$(t.net)}</b></div>
             <div className="muted" style={{fontSize:11.5}}>{t.enCours ? 'accumulé à date — à payer le '+cvFmtDay(t.du)+' '+t.du.slice(0,4) : <span style={{color:'var(--warning)'}}>à payer avant le {cvFmtDay(t.du)} {t.du.slice(0,4)}</span>}</div></div>) : <div className="fin-vide">Lecture des taxes…</div>}/>
       {/* v769 : projets — chargé − matériel − main-d'œuvre = profit, par client, puis chaque projet (clic = fiche) */}
-      <FinCarte k={'p'+M.m} i={3} ic="📈" titre="Est-ce que tes projets rapportent ?" expl="Ce que tu as chargé, moins ce que ça t'a coûté (matériel + vrai coût des gars). Projets facturés des 4 derniers mois, avant tes frais fixes." total={profitTot} c={profitTot<0 ? 'var(--danger)' : 'var(--success)'} signe="" badge={margeTot!=null ? 'marge '+margeTot+' %' : null}
+      <FinCarte k={'p'+M.m} i={3} ic="📈" titre="Est-ce que tes projets rapportent ?" expl="Ce que tu as chargé, moins ce que ça t'a coûté (matériel + vrai coût des gars). Avant tes frais fixes." total={profitTot} c={profitTot<0 ? 'var(--danger)' : 'var(--success)'} signe="" badge={margeTot!=null ? 'marge '+margeTot+' %' : null}
         resume={!pts ? <div className="fin-vide">Lecture de PunchPro…</div> : <>
+          <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}><span className="fin-ong" style={{marginLeft:0}}>{[['an','Année fiscale'],['6','6 mois'],['3','3 mois'],['1','Ce mois']].map(([k,l])=><button key={k} className={perP===k ? 'on' : ''} onClick={()=>setPerP(k)}>{l}</button>)}</span>
+            <span className="muted" style={{fontSize:11}}>{libP} · {rent.length} projet{rent.length>1?'s':''}</span></div>
           <div className="fin-equation">
             <div><span>Chargé</span><b style={{color:'var(--accent)'}}>{fk$(rentTot.fac)}</b></div><em>−</em>
             <div><span>Matériel</span><b style={{color:'var(--danger)'}}>{fk$(rent.reduce((t,x)=>t+x.mat,0))}</b></div><em>−</em>
