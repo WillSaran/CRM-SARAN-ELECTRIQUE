@@ -348,7 +348,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v806';   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v807';   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -14105,6 +14105,459 @@ function Repli({titre, info, ouvert0, premier, children}){
   </div>;
 }
 // v293 : si une partie plante, seulement elle s'arrête (avant : écran noir, tout le CRM tombait)
+/* ═══════════════════════════════════════════════════════════════════════════
+   v807 : GESTION WILLIAM SARAN INC. — 2e compagnie dans le CRM (sélecteur en haut)
+   Données dans SON propre Google Sheet « Gestion William Saran — CRM » (créé tout seul la 1re fois),
+   rien de mélangé avec Saran Électrique. Tableau de bord, banque + conciliation, journal, grand livre,
+   rapports (balance, résultats, bilan), actifs (immeubles, matériel roulant, placements, projets), réglages.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const GE_TITRE = 'Gestion William Saran — CRM';
+const GE_TABS = {
+  reg:  {name:'Réglages', headers:['Clé','Valeur']},
+  cpt:  {name:'Comptes bancaires', headers:['Id','Nom','Institution','Type','Compte GL','Solde ouverture','Date ouverture','Actif']},
+  tx:   {name:'Transactions', headers:['Id','Compte','Date','Description','Montant','Catégorie','Statut','Projet','Note','Importé le']},
+  ecr:  {name:'Écritures', headers:['Id','Date','Description','Lignes','Pièce','Projet','Créée le']},
+  plan: {name:'Plan comptable', headers:['Code','Nom','Type']},
+  act:  {name:'Actifs', headers:['Id','Type','Nom','Détails','Note','Mis à jour']},
+  conc: {name:'Conciliations', headers:['Compte','Mois','Solde relevé','Solde calculé','Statut','Le']},
+  regle:{name:'Règles', headers:['Mots','Catégorie','Le']}
+};
+const GE_PLAN = [
+  ['1000','Encaisse — Desjardins','Actif'],['1100','Comptes à recevoir','Actif'],['1200','Prêts à recevoir — sociétés liées','Actif'],
+  ['1300','Placement — Trivida (25 %)','Actif'],['1310','Placement — SR4 Immobilier (25 %)','Actif'],
+  ['1400','TPS à recevoir (CTI)','Actif'],['1410','TVQ à recevoir (RTI)','Actif'],
+  ['1500','Immeubles — bâtiments','Actif'],['1510','Terrains','Actif'],['1550','Amortissement cumulé — immeubles','Actif'],
+  ['1600','Matériel roulant','Actif'],['1650','Amortissement cumulé — matériel roulant','Actif'],
+  ['2100','Cartes de crédit','Passif'],['2200','Comptes à payer','Passif'],['2300','TPS à payer','Passif'],['2310','TVQ à payer','Passif'],
+  ['2500','Prêts hypothécaires','Passif'],['2600','Emprunts — matériel roulant','Passif'],['2700','Avances de l\'actionnaire','Passif'],['2800','Dû aux sociétés liées','Passif'],
+  ['3000','Capital-actions','Capitaux'],['3100','Bénéfices non répartis','Capitaux'],['3200','Dividendes déclarés','Capitaux'],
+  ['4000','Revenus de location','Revenu'],['4100','Revenus de placements / dividendes','Revenu'],['4200','Intérêts créditeurs','Revenu'],['4900','Autres revenus','Revenu'],
+  ['5000','Intérêts hypothécaires','Dépense'],['5010','Frais bancaires et intérêts','Dépense'],['5100','Taxes municipales et scolaires','Dépense'],
+  ['5110','Assurances','Dépense'],['5120','Entretien et réparations — immeubles','Dépense'],['5130','Électricité et chauffage','Dépense'],
+  ['5200','Frais de véhicules (essence, entretien)','Dépense'],['5210','Immatriculation et permis','Dépense'],['5300','Honoraires professionnels','Dépense'],
+  ['5400','Frais de bureau et abonnements','Dépense'],['5500','Amortissement','Dépense'],['5900','Dépenses diverses','Dépense']
+];
+const GE_ACT_TYPES = {
+  immeuble:{l:'🏢 Immeubles', champs:[['adresse','Adresse'],['cout','Coût d\'achat ($)'],['dateAchat','Date d\'achat'],['evaluation','Évaluation municipale ($)'],['preteur','Prêteur hypothécaire'],['taux','Taux (%)'],['soldeHypo','Solde hypothèque ($)'],['paiement','Paiement mensuel ($)'],['echeanceHypo','Échéance du terme'],['taxes','Taxes annuelles ($)'],['assurance','Assureur'],['renouvAssur','Renouvellement assurance']]},
+  vehicule:{l:'🚚 Matériel roulant', champs:[['modele','Marque / modèle'],['annee','Année'],['niv','NIV / série'],['cout','Coût d\'achat ($)'],['dateAchat','Date d\'achat'],['preteur','Financement'],['soldeFin','Solde financement ($)'],['paiement','Paiement mensuel ($)'],['immat','Immatriculation (échéance)'],['assurance','Assureur'],['renouvAssur','Renouvellement assurance']]},
+  placement:{l:'📈 Placements', champs:[['compagnie','Compagnie'],['pct','% détenu'],['cout','Coût / mise de fonds ($)'],['dateAchat','Depuis'],['valeur','Valeur estimée ($)']]},
+  projet:{l:'🛠 Projets', champs:[['budget','Budget ($)'],['debut','Début'],['fin','Fin visée'],['statut','Statut']]}
+};
+const GE_DATES_ALERTE = ['echeanceHypo','renouvAssur','immat','fin'];
+const geId = p => p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const geNum = v => { const n = parseFloat(String(v==null?'':v).replace(/\s| |\$/g,'').replace(/,(?=\d{1,2}$)/,'.').replace(/,/g,'')); return isNaN(n) ? 0 : n; };
+const geR = n => Math.round((+n||0)*100)/100;
+const geM = n => (+n||0).toLocaleString('fr-CA',{style:'currency',currency:'CAD'});
+const geAuj = () => localDateStr(new Date());
+const geMots = d => cvNorm(String(d||'').replace(/\d+/g,' ')).slice(0,18);
+
+async function geTrouverOuCreer(){
+  let id = null; try{ id = localStorage.getItem('ge_sheet'); }catch(e){}
+  if(id){ try{ await window.gapi.client.sheets.spreadsheets.get({spreadsheetId:id, fields:'spreadsheetId'}); return id; }catch(e){ id = null; } }
+  try{ const q = encodeURIComponent("name='"+GE_TITRE+"' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false");
+    const r = await driveFetch('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id,name)&pageSize=5'); if(r.files && r.files[0]) id = r.files[0].id; }catch(e){}
+  if(!id){ const r = await window.gapi.client.sheets.spreadsheets.create({resource:{properties:{title:GE_TITRE, locale:'fr_CA'}, sheets:Object.values(GE_TABS).map(t=>({properties:{title:t.name}}))}});
+    id = r.result.spreadsheetId;
+    await window.gapi.client.sheets.spreadsheets.values.batchUpdate({spreadsheetId:id, resource:{valueInputOption:'RAW', data:[
+      ...Object.values(GE_TABS).map(t=>({range:t.name+'!A1', values:[t.headers]})),
+      {range:GE_TABS.plan.name+'!A2', values:GE_PLAN},
+      {range:GE_TABS.reg.name+'!A2', values:[['nom','Gestion William Saran Inc.'],['banque','Desjardins'],['finExercice',''],['taxes',''],['courriel',''],['neq','']]},
+      {range:GE_TABS.cpt.name+'!A2', values:[[geId('C'),'Compte courant','Desjardins','banque','1000','0',geAuj(),'oui']]}
+    ]}}); }
+  else await ensureSheetsExist(id, Object.values(GE_TABS));
+  try{ localStorage.setItem('ge_sheet', id); }catch(e){}
+  return id;
+}
+
+function useGestion(){
+  const [id,setId]=useState(null), [D,setD]=useState(null), [err,setErr]=useState(''), [k,setK]=useState(0);
+  useEffect(()=>{ let ok = true; (async()=>{ try{
+      const sid = id || await geTrouverOuCreer(); if(!ok) return; if(!id) setId(sid);
+      const t = GE_TABS, rs = await sheetsBatchGet(sid, Object.values(t).map(x=>x.name+'!A2:Z'));
+      const [reg, cpt, tx, ecr, plan, act, conc, regle] = rs;
+      const out = {
+        reg: Object.fromEntries((reg||[]).map(r=>[r[0], r[1]||''])),
+        cpt: (cpt||[]).map((r,i)=>({row:i+2, id:r[0], nom:r[1]||'', inst:r[2]||'', type:r[3]||'banque', gl:r[4]||'1000', ouv:geNum(r[5]), dOuv:r[6]||'', actif:!/^non/i.test(r[7]||'')})),
+        tx: (tx||[]).map((r,i)=>({row:i+2, id:r[0], cpt:r[1], date:r[2]||'', desc:r[3]||'', m:geNum(r[4]), cat:r[5]||'', statut:r[6]||'', projet:r[7]||'', note:r[8]||''})).filter(x=>x.id),
+        ecr: (ecr||[]).map((r,i)=>{ let L = []; try{ L = JSON.parse(r[3]||'[]'); }catch(e){} return {row:i+2, id:r[0], date:r[1]||'', desc:r[2]||'', lignes:L, piece:r[4]||'', projet:r[5]||''}; }).filter(x=>x.id),
+        plan: (plan||[]).filter(r=>r[0]).map(r=>({code:String(r[0]), nom:r[1]||'', type:r[2]||'Dépense'})),
+        act: (act||[]).map((r,i)=>{ let d = {}; try{ d = JSON.parse(r[3]||'{}'); }catch(e){} return {row:i+2, id:r[0], type:r[1]||'', nom:r[2]||'', d, note:r[4]||''}; }).filter(x=>x.id),
+        conc: (conc||[]).map((r,i)=>({row:i+2, cpt:r[0], mois:r[1], releve:geNum(r[2]), calc:geNum(r[3]), statut:r[4]||'', le:r[5]||''})),
+        regle: (regle||[]).map(r=>({mots:r[0]||'', cat:r[1]||''})).filter(x=>x.mots && x.cat)
+      };
+      if(ok){ setD(out); setErr(''); }
+    }catch(e){ if(ok) setErr(apiErrMsg ? apiErrMsg(e) : String(e)); } })(); return ()=>{ ok = false; }; },[k]);
+  return {id, D, err, relire:()=>setK(x=>x+1)};
+}
+
+/* Lignes du grand livre : transactions bancaires catégorisées (banque ↔ catégorie) + écritures manuelles */
+function geMouvements(D){
+  const L = [], glDe = {}; D.cpt.forEach(c=>{ glDe[c.id] = c.gl || '1000'; });
+  D.cpt.forEach(c=>{ if(c.ouv) L.push({date:c.dOuv || '2000-01-01', code:c.gl, d:c.ouv>0?c.ouv:0, c:c.ouv<0?-c.ouv:0, desc:'Solde d\'ouverture — '+c.nom, src:'ouv'}); });
+  D.tx.forEach(t=>{ const b = glDe[t.cpt] || '1000', m = geR(t.m); if(!m) return;
+    L.push({date:t.date, code:b, d:m>0?m:0, c:m<0?-m:0, desc:t.desc, src:'tx', ref:t, projet:t.projet});
+    if(t.cat) L.push({date:t.date, code:t.cat, d:m<0?-m:0, c:m>0?m:0, desc:t.desc, src:'tx', ref:t, projet:t.projet}); });
+  D.ecr.forEach(e=>(e.lignes||[]).forEach(l=>L.push({date:e.date, code:String(l.code), d:geNum(l.d), c:geNum(l.c), desc:e.desc, src:'ecr', ref:e, projet:e.projet})));
+  return L;
+}
+function geSoldes(L, de, a){ const S = {}; L.forEach(x=>{ if((de && x.date<de) || (a && x.date>a)) return; const s = S[x.code] || (S[x.code] = {d:0, c:0}); s.d += x.d; s.c += x.c; }); return S; }
+function geExercice(D, ref){ const fin = String(D.reg.finExercice||'').match(/(\d{1,2})[-\/](\d{1,2})$/); const r = ref || geAuj(); const y = +r.slice(0,4);
+  if(!fin){ return [y+'-01-01', y+'-12-31']; }
+  const mm = fin[1].padStart(2,'0'), jj = fin[2].padStart(2,'0'); let finA = y+'-'+mm+'-'+jj; if(finA < r) finA = (y+1)+'-'+mm+'-'+jj;
+  const deb = new Date(finA+'T12:00:00'); deb.setFullYear(deb.getFullYear()-1); deb.setDate(deb.getDate()+1); return [localDateStr(deb), finA]; }
+
+/* ── lecture d'un CSV de relevé (Desjardins AccèsD ou autre) ── */
+function geCsv(txt){ const out = []; let row = [], cur = '', q = false;
+  for(let i=0;i<txt.length;i++){ const ch = txt[i];
+    if(q){ if(ch==='"'){ if(txt[i+1]==='"'){ cur+='"'; i++; } else q = false; } else cur += ch; }
+    else if(ch==='"') q = true; else if(ch===',' || ch===';' || ch==='\t'){ row.push(cur); cur=''; } else if(ch==='\n' || ch==='\r'){ if(ch==='\r' && txt[i+1]==='\n') i++; row.push(cur); if(row.some(x=>x.trim())) out.push(row); row=[]; cur=''; } else cur += ch; }
+  row.push(cur); if(row.some(x=>x.trim())) out.push(row); return out; }
+function geDevinerColonnes(rows){ const n = Math.max(...rows.map(r=>r.length)), C = [...Array(n)].map((_,i)=>rows.map(r=>String(r[i]||'').trim()));
+  const estDate = v => /^\d{4}[-\/]\d{1,2}[-\/]\d{1,2}$|^\d{1,2}[-\/]\d{1,2}[-\/]\d{4}$/.test(v), estNum = v => v!=='' && /^-?\$?\s?[\d\s ]+([.,]\d{1,2})?\$?$/.test(v);
+  const part = f => C.map(col=>col.filter(f).length/Math.max(1,col.length));
+  const pd = part(estDate), pn = part(estNum), pv = part(v=>v!=='');
+  const date = pd.indexOf(Math.max(...pd));
+  const desc = C.map((col,i)=>i===date || pn[i]>0.5 ? -1 : col.reduce((t,v)=>t+v.length,0)).reduce((b,v,i,a)=>v>a[b]?i:b, 0);
+  const nums = C.map((_,i)=>i).filter(i=>i!==date && pn[i]+(1-pv[i])>0.95 && pv[i]>0.05);
+  let retrait = -1, depot = -1, montant = -1;
+  const pleins = nums.filter(i=>pv[i]>0.95), partiels = nums.filter(i=>pv[i]<=0.95);
+  if(partiels.length>=2){ retrait = partiels[0]; depot = partiels[1]; } else if(pleins.length){ montant = pleins[0]; }
+  return {date, desc, retrait, depot, montant, n}; }
+function geDateIso(v){ const s = String(v||'').trim(); let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); if(m) return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+  m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/); if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'); return ''; }
+
+function GestionApp({toast, isDesktop}){
+  const {id, D, err, relire} = useGestion();
+  const [onglet,setOnglet]=useState(()=>{ try{ return localStorage.getItem('ge_onglet')||'bord'; }catch(e){ return 'bord'; } });
+  const choisir = k => { setOnglet(k); try{ localStorage.setItem('ge_onglet', k); }catch(e){} window.scrollTo(0,0); };
+  const t = toast || ((m)=>alert(m));
+  if(err) return <div className="card" style={{borderColor:'var(--danger)',color:'var(--danger)'}}>Gestion William Saran : {err} <button className="btn btn-sm" onClick={relire}>Réessayer</button></div>;
+  if(!D) return <div className="card muted">Ouverture de Gestion William Saran… (la 1re fois, le CRM crée son Google Sheet à part)</div>;
+  const OG = [['bord','🏠 Tableau de bord'],['banque','🏦 Banque & conciliation'],['journal','📒 Journal'],['grand','📚 Grand livre'],['rapports','📊 Rapports'],['actifs','🏢 Actifs & projets'],['reglages','⚙️ Réglages']];
+  const P = {id, D, relire, toast:t, isDesktop, aller:choisir};
+  return <div>
+    <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:12}}>
+      <h2 className="fh" style={{margin:0,fontSize:20}}>{D.reg.nom || 'Gestion William Saran Inc.'}</h2>
+      <a className="muted" style={{fontSize:12}} href={'https://docs.google.com/spreadsheets/d/'+id} target="_blank" rel="noopener">Google Sheet ↗</a>
+      <button className="btn btn-sm" style={{marginLeft:'auto'}} onClick={relire}>⟳ Relire</button>
+    </div>
+    <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:14}}>{OG.map(([k,l])=><button key={k} className={'btn btn-sm'+(onglet===k?' btn-p':'')} onClick={()=>choisir(k)}>{l}</button>)}</div>
+    <Parechoc key={onglet} nom="Cette page">
+      {onglet==='bord' && <GeBord {...P}/>}
+      {onglet==='banque' && <GeBanque {...P}/>}
+      {onglet==='journal' && <GeJournal {...P}/>}
+      {onglet==='grand' && <GeGrandLivre {...P}/>}
+      {onglet==='rapports' && <GeRapports {...P}/>}
+      {onglet==='actifs' && <GeActifs {...P}/>}
+      {onglet==='reglages' && <GeReglages {...P}/>}
+    </Parechoc>
+  </div>;
+}
+
+function GeCarte({t, v, s, onClick, c}){ return <div className="card" onClick={onClick} style={{flex:'1 1 200px',cursor:onClick?'pointer':'default',padding:'12px 14px'}}>
+  <div className="muted" style={{fontSize:12,fontWeight:700,textTransform:'uppercase',letterSpacing:.4}}>{t}</div>
+  <div style={{fontSize:22,fontWeight:800,margin:'4px 0',color:c||'var(--text)'}}>{v}</div>{s && <div className="muted" style={{fontSize:12}}>{s}</div>}</div>; }
+
+function GeBord({D, aller}){
+  const L = geMouvements(D), auj = geAuj(), m0 = auj.slice(0,7)+'-01', S = geSoldes(L);
+  const solde = code => { const s = S[code]; return s ? geR(s.d - s.c) : 0; };
+  const banques = D.cpt.filter(c=>c.actif && c.type!=='carte'), cartes = D.cpt.filter(c=>c.actif && c.type==='carte');
+  const txM = D.tx.filter(x=>x.date>=m0 && x.date<=auj), entrees = geR(txM.filter(x=>x.m>0).reduce((t,x)=>t+x.m,0)), sorties = geR(txM.filter(x=>x.m<0).reduce((t,x)=>t-x.m,0));
+  const aClasser = D.tx.filter(x=>!x.cat).length, auto = D.tx.filter(x=>x.cat && x.statut==='auto').length;
+  const moisPrec = (()=>{ const d = new Date(m0+'T12:00:00'); d.setMonth(d.getMonth()-1); return localDateStr(d).slice(0,7); })();
+  const nonConc = D.cpt.filter(c=>c.actif && !D.conc.some(k=>k.cpt===c.id && k.mois===moisPrec && k.statut==='concilié'));
+  const alertes = []; const dans60 = (()=>{ const d = new Date(); d.setDate(d.getDate()+60); return localDateStr(d); })();
+  D.act.forEach(a=>GE_DATES_ALERTE.forEach(k=>{ const v = geDateIso(a.d[k]); if(v && v<=dans60) alertes.push({v, txt:a.nom+' — '+((GE_ACT_TYPES[a.type]||{champs:[]}).champs.find(c=>c[0]===k)||['',k])[1]}); }));
+  alertes.sort((a,b)=>a.v.localeCompare(b.v));
+  const [ex0, ex1] = geExercice(D), Sx = geSoldes(L, ex0, ex1), tot = type => D.plan.filter(p=>p.type===type).reduce((t,p)=>{ const s = Sx[p.code]; return t + (s ? s.c - s.d : 0); }, 0);
+  const net = geR(tot('Revenu') + tot('Dépense'));
+  return <div>
+    <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12}}>
+      <GeCarte t="En banque" v={geM(banques.reduce((t,c)=>t+solde(c.gl),0))} s={banques.map(c=>c.nom).join(' · ') || 'Ajoute un compte dans Réglages'} onClick={()=>aller('banque')}/>
+      {cartes.length>0 && <GeCarte t="Cartes de crédit" v={geM(-cartes.reduce((t,c)=>t+solde(c.gl),0))} s="à payer" c="var(--danger)" onClick={()=>aller('banque')}/>}
+      <GeCarte t="Ce mois-ci" v={<span><span style={{color:'var(--success)'}}>+{geM(entrees)}</span> <span style={{color:'var(--danger)',fontSize:18}}>−{geM(sorties)}</span></span>} s={'entrées / sorties depuis le 1er'} onClick={()=>aller('banque')}/>
+      <GeCarte t={'Bénéfice de l\'exercice'} v={geM(net)} s={'du '+ex0+' au '+ex1} c={net>=0?'var(--success)':'var(--danger)'} onClick={()=>aller('rapports')}/>
+    </div>
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:10}}>
+      <div className="card"><div className="fh" style={{fontSize:14,marginBottom:6}}>À faire</div>
+        {aClasser>0 ? <div style={{cursor:'pointer',color:'var(--warning)',fontWeight:700}} onClick={()=>aller('banque')}>⚠️ {aClasser} transaction{aClasser>1?'s':''} à classer</div> : <div style={{color:'var(--success)'}}>✓ Toutes les transactions sont classées</div>}
+        {auto>0 && <div style={{cursor:'pointer',marginTop:4}} onClick={()=>aller('banque')}>🤖 {auto} classée{auto>1?'s':''} automatiquement à confirmer</div>}
+        {nonConc.length>0 ? <div style={{cursor:'pointer',marginTop:4}} onClick={()=>aller('banque')}>🧾 Conciliation de {new Date(moisPrec+'-15T12:00:00').toLocaleDateString('fr-CA',{month:'long'})} à faire : {nonConc.map(c=>c.nom).join(', ')}</div>
+          : <div style={{color:'var(--success)',marginTop:4}}>✓ Mois passé concilié</div>}
+        {!D.tx.length && <div className="muted" style={{marginTop:8,fontSize:12.5}}>Commence par importer un relevé (CSV d'AccèsD) dans « Banque & conciliation ».</div>}
+      </div>
+      <div className="card"><div className="fh" style={{fontSize:14,marginBottom:6}}>Échéances (60 jours)</div>
+        {alertes.length ? alertes.slice(0,8).map((a,i)=><div key={i} style={{fontSize:13,padding:'2px 0',color:a.v<auj?'var(--danger)':'var(--text)'}}><b style={{fontVariantNumeric:'tabular-nums'}}>{a.v}</b> · {a.txt}</div>)
+          : <div className="muted" style={{fontSize:13}}>Rien dans les 60 prochains jours (renouvellements, immatriculations, termes d'hypothèque se mettent dans « Actifs »).</div>}
+      </div>
+      <div className="card"><div className="fh" style={{fontSize:14,marginBottom:6}}>Actifs</div>
+        {Object.entries(GE_ACT_TYPES).map(([k,T])=>{ const l = D.act.filter(a=>a.type===k); return <div key={k} style={{display:'flex',justifyContent:'space-between',fontSize:13,padding:'2px 0',cursor:'pointer'}} onClick={()=>aller('actifs')}><span>{T.l}</span><b>{l.length}</b></div>; })}
+      </div>
+    </div>
+  </div>;
+}
+
+function GeChoixCompte({D, v, onChange, style, vide}){ return <select value={v||''} onChange={e=>onChange(e.target.value)} style={{maxWidth:260,...(style||{})}}>
+  <option value="">{vide||'— à classer —'}</option>
+  {['Revenu','Dépense','Actif','Passif','Capitaux'].map(ty=><optgroup key={ty} label={ty}>{D.plan.filter(p=>p.type===ty).map(p=><option key={p.code} value={p.code}>{p.code} {p.nom}</option>)}</optgroup>)}
+</select>; }
+
+function GeBanque({id, D, relire, toast, isDesktop}){
+  const actifs = D.cpt.filter(c=>c.actif);
+  const [cpt,setCpt]=useState(()=>actifs[0] ? actifs[0].id : ''), [filtre,setFiltre]=useState('aclasser'), [mois,setMois]=useState(()=>geAuj().slice(0,7));
+  const [imp,setImp]=useState(null), [occ,setOcc]=useState(false), [releve,setReleve]=useState('');
+  const C = D.cpt.find(c=>c.id===cpt);
+  const regleDe = desc => { const k = geMots(desc); const r = D.regle.find(x=>x.mots===k) || D.regle.find(x=>k.startsWith(x.mots) && x.mots.length>=6); return r ? r.cat : ''; };
+  const lireFichier = async f => { const txt = await f.text(); const rows = geCsv(txt); if(!rows.length){ toast('Fichier vide.'); return; }
+    const sansEntete = rows.filter(r=>r.some(v=>geDateIso(v))); const col = geDevinerColonnes(sansEntete); setImp({nom:f.name, rows:sansEntete, col}); };
+  const lignesImp = imp ? imp.rows.map(r=>{ const c = imp.col; const date = geDateIso(r[c.date]);
+      const m = c.montant>=0 ? geNum(r[c.montant]) : geR(geNum(r[c.depot]) - geNum(r[c.retrait])); return {date, desc:String(r[c.desc]||'').trim(), m}; }).filter(x=>x.date && x.m) : [];
+  const cleTx = (d, desc, m) => d+'|'+cvNorm(desc).slice(0,30)+'|'+geR(m).toFixed(2);
+  const existants = new Set(D.tx.filter(x=>x.cpt===cpt).map(x=>cleTx(x.date, x.desc, x.m)));
+  const nouveaux = lignesImp.filter(x=>!existants.has(cleTx(x.date, x.desc, x.m)));
+  const importer = async () => { if(!C){ toast('Choisis le compte.'); return; } setOcc(true);
+    try{ const now = new Date().toLocaleString('fr-CA'); const rows = nouveaux.map(x=>{ const cat = regleDe(x.desc); return [geId('T'), cpt, x.date, x.desc, geR(x.m).toFixed(2), cat, cat?'auto':'', '', '', now]; });
+      for(let i=0;i<rows.length;i+=400) await window.gapi.client.sheets.spreadsheets.values.append({spreadsheetId:id, range:GE_TABS.tx.name+'!A:A', valueInputOption:'RAW', insertDataOption:'INSERT_ROWS', resource:{values:rows.slice(i,i+400)}});
+      toast(rows.length+' transaction(s) importée(s)'+(lignesImp.length-rows.length ? ' ('+(lignesImp.length-rows.length)+' déjà là)' : '')+'.', 'ok'); setImp(null); relire(); }
+    catch(e){ toast('Import : '+apiErrMsg(e), 'err'); } setOcc(false); };
+  const classer = async (x, cat, projet) => { try{
+      await sheetsUpdateRow(id, GE_TABS.tx.name, x.row, [x.id, x.cpt, x.date, x.desc, geR(x.m).toFixed(2), cat, cat?'ok':'', projet!=null?projet:x.projet, x.note, '']);
+      if(cat){ const k = geMots(x.desc); if(k.length>=4 && !D.regle.some(r=>r.mots===k && r.cat===cat)) await sheetsAppendRow(id, GE_TABS.regle.name, [k, cat, geAuj()]); }
+      relire(); }catch(e){ toast('Classement : '+apiErrMsg(e), 'err'); } };
+  const confirmerAuto = async () => { const l = D.tx.filter(x=>x.cpt===cpt && x.statut==='auto'); if(!l.length) return; setOcc(true);
+    try{ await window.gapi.client.sheets.spreadsheets.values.batchUpdate({spreadsheetId:id, resource:{valueInputOption:'RAW', data:l.map(x=>({range:GE_TABS.tx.name+'!G'+x.row, values:[['ok']]}))}}); relire(); }catch(e){ toast(apiErrMsg(e),'err'); } setOcc(false); };
+  const txC = D.tx.filter(x=>x.cpt===cpt).sort((a,b)=>b.date.localeCompare(a.date));
+  const vus = txC.filter(x=>filtre==='tout' ? true : filtre==='aclasser' ? (!x.cat || x.statut==='auto') : x.date.slice(0,7)===mois);
+  /* conciliation du mois choisi */
+  const finM = (()=>{ const d = new Date(mois+'-01T12:00:00'); d.setMonth(d.getMonth()+1, 0); return localDateStr(d); })();
+  const soldeFin = C ? geR((C.dOuv && C.dOuv<=finM ? C.ouv : 0) + D.tx.filter(x=>x.cpt===cpt && x.date<=finM).reduce((t,x)=>t+x.m,0)) : 0;
+  const conc = D.conc.find(k=>k.cpt===cpt && k.mois===mois);
+  const aClasserMois = txC.filter(x=>x.date.slice(0,7)===mois && !x.cat).length;
+  const concilier = async () => { const r = geNum(releve || (conc && conc.releve)); if(!releve && !conc){ toast('Écris le solde de fin du relevé.'); return; }
+    const ecart = geR(r - soldeFin), statut = Math.abs(ecart)<0.01 && !aClasserMois ? 'concilié' : 'écart';
+    const ligne = [cpt, mois, r.toFixed(2), soldeFin.toFixed(2), statut, new Date().toLocaleString('fr-CA')];
+    try{ if(conc) await sheetsUpdateRow(id, GE_TABS.conc.name, conc.row, ligne); else await sheetsAppendRow(id, GE_TABS.conc.name, ligne);
+      toast(statut==='concilié' ? 'Mois concilié ✓' : 'Écart de '+geM(ecart)+(aClasserMois?' · '+aClasserMois+' transaction(s) à classer':''), statut==='concilié'?'ok':'err'); setReleve(''); relire(); }catch(e){ toast(apiErrMsg(e),'err'); } };
+  const projets = D.act.filter(a=>a.type==='projet');
+  if(!actifs.length) return <div className="card">Aucun compte bancaire. Ajoute-le dans <b>Réglages</b>.</div>;
+  return <div>
+    <div className="card" style={{marginBottom:12}}>
+      <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+        <b>Compte :</b> <select value={cpt} onChange={e=>setCpt(e.target.value)}>{actifs.map(c=><option key={c.id} value={c.id}>{c.nom} ({c.inst}{c.type==='carte'?', carte':''})</option>)}</select>
+        <label className="btn btn-sm btn-p" style={{cursor:'pointer',marginLeft:'auto'}}>📥 Importer un relevé (CSV)<input type="file" accept=".csv,.txt,text/csv" style={{display:'none'}} onChange={e=>{ const f = e.target.files[0]; e.target.value=''; if(f) lireFichier(f); }}/></label>
+      </div>
+      <div className="muted" style={{fontSize:12,marginTop:6}}>AccèsD : Comptes › relevé du compte › « Exporter » en format CSV. Les doublons sont sautés automatiquement.</div>
+      {imp && <div style={{marginTop:10,borderTop:'1px solid var(--border)',paddingTop:10}}>
+        <div style={{fontWeight:700,marginBottom:6}}>{imp.nom} — {lignesImp.length} ligne(s), {nouveaux.length} nouvelle(s)</div>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap',fontSize:12.5,marginBottom:8}}>
+          {[['date','Date'],['desc','Description'],['retrait','Retrait'],['depot','Dépôt'],['montant','Montant (+/−)']].map(([k,l])=><label key={k}>{l} <select value={imp.col[k]} onChange={e=>setImp(x=>({...x, col:{...x.col, [k]:+e.target.value}}))}>
+            <option value={-1}>—</option>{[...Array(imp.col.n)].map((_,i)=><option key={i} value={i}>Col. {i+1} : {String(imp.rows[0][i]||'').slice(0,18)}</option>)}</select></label>)}
+        </div>
+        <div style={{maxHeight:220,overflowY:'auto',fontSize:12.5,border:'1px solid var(--border)',borderRadius:8}}>
+          {lignesImp.slice(0,60).map((x,i)=><div key={i} style={{display:'flex',gap:8,padding:'3px 8px',borderBottom:'1px solid var(--border)'}}><span style={{width:84}}>{x.date}</span><span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{x.desc}</span><b style={{color:x.m<0?'var(--danger)':'var(--success)'}}>{geM(x.m)}</b></div>)}
+        </div>
+        <div style={{display:'flex',gap:6,marginTop:8}}><button className="btn btn-sm btn-p" disabled={occ || !nouveaux.length} onClick={importer}>{occ?'Import…':'Importer '+nouveaux.length+' transaction(s)'}</button><button className="btn btn-sm" onClick={()=>setImp(null)}>Annuler</button></div>
+      </div>}
+    </div>
+    <div className="card" style={{marginBottom:12}}>
+      <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+        <div className="fh" style={{fontSize:14}}>🧾 Conciliation</div>
+        <input type="month" value={mois} onChange={e=>setMois(e.target.value)}/>
+        <span>Solde calculé au {finM} : <b>{geM(soldeFin)}</b></span>
+        <input value={releve} onChange={e=>setReleve(e.target.value)} placeholder={conc ? String(conc.releve) : 'Solde du relevé'} style={{width:130}}/>
+        <button className="btn btn-sm btn-p" onClick={concilier}>Concilier</button>
+        {conc && <span style={{fontWeight:700,color:conc.statut==='concilié'?'var(--success)':'var(--warning)'}}>{conc.statut==='concilié' ? '✓ concilié' : '⚠️ écart de '+geM(conc.releve-conc.calc)}</span>}
+        {aClasserMois>0 && <span className="muted" style={{fontSize:12}}>{aClasserMois} à classer dans ce mois</span>}
+      </div>
+    </div>
+    <div className="card">
+      <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',marginBottom:8}}>
+        {[['aclasser','À classer / à confirmer'],['mois','Le mois choisi'],['tout','Tout']].map(([k,l])=><button key={k} className={'btn btn-sm'+(filtre===k?' btn-p':'')} onClick={()=>setFiltre(k)}>{l}</button>)}
+        {D.tx.some(x=>x.cpt===cpt && x.statut==='auto') && <button className="btn btn-sm" disabled={occ} onClick={confirmerAuto} style={{marginLeft:'auto'}}>✓ Confirmer les classements automatiques</button>}
+      </div>
+      {!vus.length && <div className="muted" style={{fontSize:13}}>{filtre==='aclasser' ? 'Rien à classer ✓' : 'Aucune transaction.'}</div>}
+      {vus.slice(0,300).map(x=><div key={x.id} style={{display:'flex',gap:8,alignItems:'center',flexWrap:isDesktop?'nowrap':'wrap',padding:'5px 0',borderBottom:'1px solid var(--border)',fontSize:13}}>
+        <span style={{width:84,fontVariantNumeric:'tabular-nums'}}>{x.date}</span>
+        <span style={{flex:1,minWidth:160}}>{x.desc}</span>
+        <b style={{width:110,textAlign:'right',color:x.m<0?'var(--danger)':'var(--success)'}}>{geM(x.m)}</b>
+        <GeChoixCompte D={D} v={x.cat} onChange={v=>classer(x, v)} style={x.statut==='auto' ? {borderColor:'var(--warning)'} : undefined}/>
+        {projets.length>0 && <select value={x.projet} onChange={e=>classer(x, x.cat, e.target.value)} style={{maxWidth:130}}><option value="">— projet —</option>{projets.map(p=><option key={p.id} value={p.id}>{p.nom}</option>)}</select>}
+      </div>)}
+    </div>
+  </div>;
+}
+
+function GeJournal({id, D, relire, toast}){
+  const vide = () => ({date:geAuj(), desc:'', piece:'', projet:'', lignes:[{code:'',d:'',c:''},{code:'',d:'',c:''}]});
+  const [f,setF]=useState(null), [occ,setOcc]=useState(false);
+  const tD = f ? geR(f.lignes.reduce((t,l)=>t+geNum(l.d),0)) : 0, tC = f ? geR(f.lignes.reduce((t,l)=>t+geNum(l.c),0)) : 0;
+  const nomDe = code => (D.plan.find(p=>p.code===String(code))||{nom:'?'}).nom;
+  const sauver = async () => { if(!f.desc.trim()){ toast('Écris une description.'); return; } if(Math.abs(tD-tC)>0.005 || !tD){ toast('L\'écriture doit balancer (débits = crédits).'); return; }
+    const L = f.lignes.filter(l=>l.code && (geNum(l.d) || geNum(l.c))).map(l=>({code:l.code, d:geR(geNum(l.d)), c:geR(geNum(l.c))}));
+    setOcc(true); try{ const row = [f.id || geId('E'), f.date, f.desc.trim(), JSON.stringify(L), f.piece, f.projet, new Date().toLocaleString('fr-CA')];
+      if(f.row) await sheetsUpdateRow(id, GE_TABS.ecr.name, f.row, row); else await sheetsAppendRow(id, GE_TABS.ecr.name, row);
+      toast('Écriture enregistrée.', 'ok'); setF(null); relire(); }catch(e){ toast(apiErrMsg(e),'err'); } setOcc(false); };
+  const supprimer = async e => { if(!window.confirm('Supprimer cette écriture ?')) return; try{ await sheetsDeleteRow(id, GE_TABS.ecr.name, e.row); relire(); }catch(x){ toast(apiErrMsg(x),'err'); } };
+  const liste = [...D.ecr].sort((a,b)=>b.date.localeCompare(a.date));
+  return <div>
+    <div className="card" style={{marginBottom:12}}>
+      <div style={{display:'flex',alignItems:'center',gap:8}}><div className="fh" style={{fontSize:14}}>Journal général</div>
+        {!f && <button className="btn btn-sm btn-p" style={{marginLeft:'auto'}} onClick={()=>setF(vide())}>+ Écriture</button>}</div>
+      <div className="muted" style={{fontSize:12,marginTop:4}}>Les transactions bancaires classées font déjà leurs écritures toutes seules. Ici : amortissement, ajustements, achats d'actifs, dividendes, prêts entre compagnies…</div>
+      {f && <div style={{marginTop:10}}>
+        <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:6}}>
+          <input type="date" value={f.date} onChange={e=>setF({...f, date:e.target.value})}/>
+          <input value={f.desc} onChange={e=>setF({...f, desc:e.target.value})} placeholder="Description" style={{flex:'1 1 240px'}}/>
+          <input value={f.piece} onChange={e=>setF({...f, piece:e.target.value})} placeholder="Pièce / référence" style={{width:150}}/>
+        </div>
+        {f.lignes.map((l,i)=><div key={i} style={{display:'flex',gap:6,marginBottom:4,alignItems:'center'}}>
+          <GeChoixCompte D={D} v={l.code} vide="— compte —" onChange={v=>setF({...f, lignes:f.lignes.map((x,j)=>j===i?{...x, code:v}:x)})}/>
+          <input value={l.d} onChange={e=>setF({...f, lignes:f.lignes.map((x,j)=>j===i?{...x, d:e.target.value, c:''}:x)})} placeholder="Débit" style={{width:110}}/>
+          <input value={l.c} onChange={e=>setF({...f, lignes:f.lignes.map((x,j)=>j===i?{...x, c:e.target.value, d:''}:x)})} placeholder="Crédit" style={{width:110}}/>
+          {f.lignes.length>2 && <button className="btn btn-sm" onClick={()=>setF({...f, lignes:f.lignes.filter((_,j)=>j!==i)})}>✕</button>}
+        </div>)}
+        <div style={{display:'flex',gap:8,alignItems:'center',marginTop:6,flexWrap:'wrap'}}>
+          <button className="btn btn-sm" onClick={()=>setF({...f, lignes:[...f.lignes, {code:'',d:'',c:''}]})}>+ ligne</button>
+          <span style={{fontWeight:700,color:Math.abs(tD-tC)<0.005 && tD ? 'var(--success)' : 'var(--danger)'}}>Débits {geM(tD)} · Crédits {geM(tC)}{Math.abs(tD-tC)>=0.005 ? ' · écart '+geM(tD-tC) : ' ✓'}</span>
+          <button className="btn btn-sm btn-p" disabled={occ} style={{marginLeft:'auto'}} onClick={sauver}>Enregistrer</button><button className="btn btn-sm" onClick={()=>setF(null)}>Annuler</button>
+        </div>
+      </div>}
+    </div>
+    <div className="card">
+      {!liste.length && <div className="muted" style={{fontSize:13}}>Aucune écriture manuelle.</div>}
+      {liste.map(e=><div key={e.id} style={{borderBottom:'1px solid var(--border)',padding:'6px 0',fontSize:13}}>
+        <div style={{display:'flex',gap:8,alignItems:'center'}}><b style={{fontVariantNumeric:'tabular-nums'}}>{e.date}</b><span style={{flex:1}}>{e.desc}{e.piece ? <span className="muted"> · {e.piece}</span> : null}</span>
+          <button className="btn btn-sm" onClick={()=>setF({...e, lignes:e.lignes.map(l=>({code:String(l.code), d:l.d?String(l.d):'', c:l.c?String(l.c):''}))})}>Modifier</button><button className="btn btn-sm" onClick={()=>supprimer(e)}>🗑</button></div>
+        {e.lignes.map((l,i)=><div key={i} className="muted" style={{display:'flex',gap:8,paddingLeft:l.c?40:12,fontSize:12.5}}><span style={{flex:1}}>{l.code} {nomDe(l.code)}</span><span style={{width:100,textAlign:'right'}}>{l.d?geM(l.d):''}</span><span style={{width:100,textAlign:'right'}}>{l.c?geM(l.c):''}</span></div>)}
+      </div>)}
+    </div>
+  </div>;
+}
+
+function GePeriode({D, de, a, setDe, setA}){ const [e0, e1] = geExercice(D); const [p0, p1] = geExercice(D, (()=>{ const d = new Date(e0+'T12:00:00'); d.setDate(d.getDate()-1); return localDateStr(d); })());
+  return <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
+    <input type="date" value={de} onChange={e=>setDe(e.target.value)}/> au <input type="date" value={a} onChange={e=>setA(e.target.value)}/>
+    <button className="btn btn-sm" onClick={()=>{ setDe(e0); setA(e1); }}>Exercice en cours</button>
+    <button className="btn btn-sm" onClick={()=>{ setDe(p0); setA(p1); }}>Exercice passé</button>
+    <button className="btn btn-sm" onClick={()=>{ const m = geAuj().slice(0,7); setDe(m+'-01'); setA(geAuj()); }}>Ce mois-ci</button>
+  </div>; }
+
+function GeGrandLivre({D}){
+  const [e0, e1] = geExercice(D); const [de,setDe]=useState(e0), [a,setA]=useState(e1), [code,setCode]=useState('1000');
+  const L = geMouvements(D), p = D.plan.find(x=>x.code===code), sens = p && ['Passif','Capitaux','Revenu'].includes(p.type) ? -1 : 1;
+  const avant = L.filter(x=>x.code===code && x.date<de).reduce((t,x)=>t+x.d-x.c,0), mv = L.filter(x=>x.code===code && x.date>=de && x.date<=a).sort((x,y)=>x.date.localeCompare(y.date));
+  let run = avant;
+  return <div className="card">
+    <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginBottom:10}}><GeChoixCompte D={D} v={code} vide="— compte —" onChange={setCode}/><GePeriode D={D} de={de} a={a} setDe={setDe} setA={setA}/></div>
+    <div style={{fontSize:13}}>
+      <div style={{display:'flex',gap:8,fontWeight:700,borderBottom:'2px solid var(--border2)',padding:'4px 0'}}><span style={{width:84}}>Date</span><span style={{flex:1}}>Description</span><span style={{width:100,textAlign:'right'}}>Débit</span><span style={{width:100,textAlign:'right'}}>Crédit</span><span style={{width:110,textAlign:'right'}}>Solde</span></div>
+      <div className="muted" style={{display:'flex',gap:8,padding:'4px 0'}}><span style={{width:84}}>{de}</span><span style={{flex:1}}>Solde reporté</span><span style={{width:210}}></span><span style={{width:110,textAlign:'right'}}>{geM(avant*sens)}</span></div>
+      {mv.map((x,i)=>{ run += x.d - x.c; return <div key={i} style={{display:'flex',gap:8,padding:'3px 0',borderBottom:'1px solid var(--border)'}}><span style={{width:84,fontVariantNumeric:'tabular-nums'}}>{x.date}</span><span style={{flex:1,minWidth:0}}>{x.desc}</span>
+        <span style={{width:100,textAlign:'right'}}>{x.d?geM(x.d):''}</span><span style={{width:100,textAlign:'right'}}>{x.c?geM(x.c):''}</span><b style={{width:110,textAlign:'right'}}>{geM(run*sens)}</b></div>; })}
+      {!mv.length && <div className="muted" style={{padding:'6px 0'}}>Aucun mouvement dans la période.</div>}
+    </div>
+  </div>;
+}
+
+function GeRapports({D}){
+  const [e0, e1] = geExercice(D); const [de,setDe]=useState(e0), [a,setA]=useState(e1), [r,setR]=useState('resultats');
+  const L = geMouvements(D), S = geSoldes(L, de, a), Sb = geSoldes(L, null, a);
+  const ligne = (p, s, signe) => { const v = s ? geR((s.d - s.c)*signe) : 0; return v ? <div key={p.code} style={{display:'flex',padding:'2px 0',fontSize:13}}><span style={{flex:1}}>{p.code} {p.nom}</span><b>{geM(v)}</b></div> : null; };
+  const total = (ty, SS, signe) => geR(D.plan.filter(p=>p.type===ty).reduce((t,p)=>{ const s = SS[p.code]; return t + (s ? (s.d - s.c)*signe : 0); },0));
+  const rev = total('Revenu', S, -1), dep = total('Dépense', S, 1), net = geR(rev - dep);
+  const benefCumul = geR(total('Revenu', Sb, -1) - total('Dépense', Sb, 1));
+  const act = total('Actif', Sb, 1), pas = total('Passif', Sb, -1), cap = geR(total('Capitaux', Sb, -1) + benefCumul);
+  const bal = D.plan.map(p=>({p, s:S[p.code]})).filter(x=>x.s && (x.s.d || x.s.c)), tdb = geR(bal.reduce((t,x)=>t+Math.max(0,x.s.d-x.s.c),0)), tcr = geR(bal.reduce((t,x)=>t+Math.max(0,x.s.c-x.s.d),0));
+  const nonClasses = D.tx.filter(x=>!x.cat && x.date>=de && x.date<=a).length;
+  return <div className="card">
+    <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>{[['resultats','État des résultats'],['bilan','Bilan'],['balance','Balance de vérification']].map(([k,l])=><button key={k} className={'btn btn-sm'+(r===k?' btn-p':'')} onClick={()=>setR(k)}>{l}</button>)}</div>
+    <GePeriode D={D} de={de} a={a} setDe={setDe} setA={setA}/>
+    {nonClasses>0 && <div style={{color:'var(--warning)',fontSize:12.5,marginTop:6}}>⚠️ {nonClasses} transaction(s) pas encore classée(s) dans la période — les rapports ne les comptent pas encore.</div>}
+    <div style={{maxWidth:620,marginTop:12}}>
+      {r==='resultats' && <>
+        <div className="fh" style={{fontSize:14}}>Revenus</div>{D.plan.filter(p=>p.type==='Revenu').map(p=>ligne(p, S[p.code], -1))}<div style={{display:'flex',fontWeight:800,borderTop:'1px solid var(--border2)',padding:'4px 0 10px'}}><span style={{flex:1}}>Total des revenus</span>{geM(rev)}</div>
+        <div className="fh" style={{fontSize:14}}>Dépenses</div>{D.plan.filter(p=>p.type==='Dépense').map(p=>ligne(p, S[p.code], 1))}<div style={{display:'flex',fontWeight:800,borderTop:'1px solid var(--border2)',padding:'4px 0 10px'}}><span style={{flex:1}}>Total des dépenses</span>{geM(dep)}</div>
+        <div style={{display:'flex',fontWeight:800,fontSize:16,borderTop:'2px solid var(--border2)',padding:'6px 0',color:net>=0?'var(--success)':'var(--danger)'}}><span style={{flex:1}}>Bénéfice (perte) net</span>{geM(net)}</div></>}
+      {r==='bilan' && <>
+        <div className="muted" style={{fontSize:12,marginBottom:6}}>Au {a}</div>
+        <div className="fh" style={{fontSize:14}}>Actif</div>{D.plan.filter(p=>p.type==='Actif').map(p=>ligne(p, Sb[p.code], 1))}<div style={{display:'flex',fontWeight:800,borderTop:'1px solid var(--border2)',padding:'4px 0 10px'}}><span style={{flex:1}}>Total de l'actif</span>{geM(act)}</div>
+        <div className="fh" style={{fontSize:14}}>Passif</div>{D.plan.filter(p=>p.type==='Passif').map(p=>ligne(p, Sb[p.code], -1))}<div style={{display:'flex',fontWeight:800,borderTop:'1px solid var(--border2)',padding:'4px 0 10px'}}><span style={{flex:1}}>Total du passif</span>{geM(pas)}</div>
+        <div className="fh" style={{fontSize:14}}>Avoir de l'actionnaire</div>{D.plan.filter(p=>p.type==='Capitaux').map(p=>ligne(p, Sb[p.code], -1))}<div style={{display:'flex',padding:'2px 0',fontSize:13}}><span style={{flex:1}}>Résultats cumulés</span><b>{geM(benefCumul)}</b></div>
+        <div style={{display:'flex',fontWeight:800,borderTop:'1px solid var(--border2)',padding:'4px 0'}}><span style={{flex:1}}>Total passif + avoir</span>{geM(pas+cap)}</div>
+        <div style={{fontSize:12.5,marginTop:4,color:Math.abs(act-pas-cap)<0.01?'var(--success)':'var(--danger)'}}>{Math.abs(act-pas-cap)<0.01 ? '✓ Le bilan balance' : 'Écart de '+geM(act-pas-cap)+' — transactions à classer ?'}</div></>}
+      {r==='balance' && <>
+        {bal.map(({p,s})=><div key={p.code} style={{display:'flex',gap:8,fontSize:13,padding:'2px 0',borderBottom:'1px solid var(--border)'}}><span style={{flex:1}}>{p.code} {p.nom}</span><span style={{width:110,textAlign:'right'}}>{s.d>s.c?geM(s.d-s.c):''}</span><span style={{width:110,textAlign:'right'}}>{s.c>s.d?geM(s.c-s.d):''}</span></div>)}
+        <div style={{display:'flex',gap:8,fontWeight:800,padding:'6px 0',borderTop:'2px solid var(--border2)'}}><span style={{flex:1}}>Totaux</span><span style={{width:110,textAlign:'right'}}>{geM(tdb)}</span><span style={{width:110,textAlign:'right'}}>{geM(tcr)}</span></div></>}
+    </div>
+  </div>;
+}
+
+function GeActifs({id, D, relire, toast}){
+  const [type,setType]=useState('immeuble'), [f,setF]=useState(null), [occ,setOcc]=useState(false);
+  const T = GE_ACT_TYPES[type], liste = D.act.filter(a=>a.type===type);
+  const depProjet = pid => geR(D.tx.filter(x=>x.projet===pid && x.m<0).reduce((t,x)=>t-x.m,0) + D.ecr.filter(e=>e.projet===pid).reduce((t,e)=>t+e.lignes.reduce((s,l)=>{ const p = D.plan.find(q=>q.code===String(l.code)); return s + (p && p.type==='Dépense' ? geNum(l.d)-geNum(l.c) : 0); },0),0));
+  const sauver = async () => { if(!f.nom.trim()){ toast('Donne un nom.'); return; } setOcc(true);
+    try{ const row = [f.id || geId('A'), type, f.nom.trim(), JSON.stringify(f.d||{}), f.note||'', new Date().toLocaleString('fr-CA')];
+      if(f.row) await sheetsUpdateRow(id, GE_TABS.act.name, f.row, row); else await sheetsAppendRow(id, GE_TABS.act.name, row); setF(null); relire(); }catch(e){ toast(apiErrMsg(e),'err'); } setOcc(false); };
+  return <div>
+    <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>{Object.entries(GE_ACT_TYPES).map(([k,x])=><button key={k} className={'btn btn-sm'+(type===k?' btn-p':'')} onClick={()=>{ setType(k); setF(null); }}>{x.l} ({D.act.filter(a=>a.type===k).length})</button>)}
+      {!f && <button className="btn btn-sm btn-p" style={{marginLeft:'auto'}} onClick={()=>setF({nom:'', d:{}, note:''})}>+ Ajouter</button>}</div>
+    {type==='placement' && !liste.length && !f && <div className="card muted" style={{fontSize:13,marginBottom:10}}>Ex. Trivida (25 %), SR4 Immobilier (25 %).</div>}
+    {f && <div className="card" style={{marginBottom:12}}>
+      <input value={f.nom} onChange={e=>setF({...f, nom:e.target.value})} placeholder="Nom (ex. 570 rue…, Camion F-150, Trivida…)" style={{width:'100%',boxSizing:'border-box',marginBottom:8,fontWeight:700}}/>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:8}}>
+        {T.champs.map(([k,l])=><label key={k} style={{fontSize:12.5}}>{l}<input value={(f.d||{})[k]||''} onChange={e=>setF({...f, d:{...(f.d||{}), [k]:e.target.value}})} type={/^(date|echeance|renouv|immat|debut|fin)/i.test(k) ? 'date' : 'text'} style={{width:'100%',boxSizing:'border-box'}}/></label>)}
+      </div>
+      <textarea value={f.note||''} onChange={e=>setF({...f, note:e.target.value})} placeholder="Notes" rows={2} style={{width:'100%',boxSizing:'border-box',marginTop:8}}/>
+      <div style={{display:'flex',gap:6,marginTop:6}}><button className="btn btn-sm btn-p" disabled={occ} onClick={sauver}>Enregistrer</button><button className="btn btn-sm" onClick={()=>setF(null)}>Annuler</button>
+        {f.row && <button className="btn btn-sm" style={{marginLeft:'auto'}} onClick={async()=>{ if(!window.confirm('Supprimer « '+f.nom+' » ?')) return; try{ await sheetsDeleteRow(id, GE_TABS.act.name, f.row); setF(null); relire(); }catch(e){ toast(apiErrMsg(e),'err'); } }}>🗑 Supprimer</button>}</div>
+    </div>}
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(280px,1fr))',gap:10}}>
+      {liste.map(a=><div key={a.id} className="card" style={{cursor:'pointer'}} onClick={()=>setF({...a})}>
+        <div style={{fontWeight:800,fontSize:15}}>{a.nom}</div>
+        {T.champs.filter(([k])=>a.d[k]).slice(0,7).map(([k,l])=><div key={k} style={{fontSize:12.5,display:'flex',gap:6}}><span className="muted" style={{flex:1}}>{l}</span><span>{a.d[k]}</span></div>)}
+        {type==='projet' && <div style={{fontSize:12.5,marginTop:4}}>Dépensé : <b>{geM(depProjet(a.id))}</b>{a.d.budget ? ' / '+geM(geNum(a.d.budget)) : ''}</div>}
+        {a.note && <div className="muted" style={{fontSize:12,marginTop:4,whiteSpace:'pre-line'}}>{a.note}</div>}
+      </div>)}
+      {!liste.length && !f && <div className="muted" style={{fontSize:13}}>Rien encore. Clique « + Ajouter ».</div>}
+    </div>
+  </div>;
+}
+
+function GeReglages({id, D, relire, toast}){
+  const [r,setR]=useState({...D.reg}), [occ,setOcc]=useState(false), [c,setC]=useState(null), [p,setP]=useState(null);
+  const champs = [['nom','Nom de la compagnie'],['neq','NEQ'],['finExercice','Fin d\'exercice (MM-JJ, ex. 12-31)'],['taxes','Inscrite TPS/TVQ (oui/non)'],['banque','Banque'],['courriel','Courriel']];
+  const sauverReg = async () => { setOcc(true); try{ const rows = Object.entries(r).filter(([k])=>k); await window.gapi.client.sheets.spreadsheets.values.update({spreadsheetId:id, range:GE_TABS.reg.name+'!A2:B'+(rows.length+1), valueInputOption:'RAW', resource:{values:rows.map(([k,v])=>[k, v||''])}}); toast('Réglages enregistrés.','ok'); relire(); }catch(e){ toast(apiErrMsg(e),'err'); } setOcc(false); };
+  const sauverCpt = async () => { try{ const row = [c.id || geId('C'), c.nom, c.inst, c.type, c.gl || (c.type==='carte'?'2100':'1000'), String(geNum(c.ouv)), c.dOuv || geAuj(), c.actif===false?'non':'oui'];
+      if(c.row) await sheetsUpdateRow(id, GE_TABS.cpt.name, c.row, row); else await sheetsAppendRow(id, GE_TABS.cpt.name, row); setC(null); relire(); }catch(e){ toast(apiErrMsg(e),'err'); } };
+  const sauverPoste = async () => { if(!p.code || !p.nom){ toast('Code et nom.'); return; } if(D.plan.some(x=>x.code===p.code)){ toast('Ce code existe déjà.'); return; }
+    try{ await sheetsAppendRow(id, GE_TABS.plan.name, [p.code, p.nom, p.type]); setP(null); relire(); }catch(e){ toast(apiErrMsg(e),'err'); } };
+  return <div style={{display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))'}}>
+    <div className="card"><div className="fh" style={{fontSize:14,marginBottom:8}}>Compagnie</div>
+      {champs.map(([k,l])=><label key={k} style={{display:'block',fontSize:12.5,marginBottom:6}}>{l}<input value={r[k]||''} onChange={e=>setR({...r, [k]:e.target.value})} style={{width:'100%',boxSizing:'border-box'}}/></label>)}
+      <button className="btn btn-sm btn-p" disabled={occ} onClick={sauverReg}>Enregistrer</button>
+      <div className="muted" style={{fontSize:11.5,marginTop:8}}>Les données de la gestion sont dans leur propre Google Sheet, séparé de Saran Électrique.</div></div>
+    <div className="card"><div style={{display:'flex',alignItems:'center'}}><div className="fh" style={{fontSize:14}}>Comptes bancaires et cartes</div>{!c && <button className="btn btn-sm btn-p" style={{marginLeft:'auto'}} onClick={()=>setC({nom:'', inst:'Desjardins', type:'banque', gl:'', ouv:'', dOuv:geAuj()})}>+ Compte</button>}</div>
+      {D.cpt.map(x=><div key={x.id} onClick={()=>setC({...x})} style={{cursor:'pointer',display:'flex',gap:6,fontSize:13,padding:'5px 0',borderBottom:'1px solid var(--border)',opacity:x.actif?1:.5}}><span style={{flex:1}}><b>{x.nom}</b> · {x.inst}{x.type==='carte'?' (carte)':''}</span><span className="muted">GL {x.gl}</span></div>)}
+      {c && <div style={{marginTop:8,display:'grid',gap:6}}>
+        <input value={c.nom} onChange={e=>setC({...c, nom:e.target.value})} placeholder="Nom (ex. Compte courant, Visa Desjardins)"/>
+        <input value={c.inst} onChange={e=>setC({...c, inst:e.target.value})} placeholder="Institution"/>
+        <select value={c.type} onChange={e=>setC({...c, type:e.target.value})}><option value="banque">Compte bancaire</option><option value="carte">Carte de crédit</option></select>
+        <GeChoixCompte D={D} v={c.gl} vide="— poste du plan comptable —" onChange={v=>setC({...c, gl:v})}/>
+        <div style={{display:'flex',gap:6}}><input value={c.ouv} onChange={e=>setC({...c, ouv:e.target.value})} placeholder="Solde d'ouverture" style={{flex:1}}/><input type="date" value={c.dOuv} onChange={e=>setC({...c, dOuv:e.target.value})}/></div>
+        <div className="muted" style={{fontSize:11.5}}>Solde d'ouverture : le solde au début de la date choisie (carte de crédit : montant dû en négatif).</div>
+        {c.row && <label style={{fontSize:12.5}}><input type="checkbox" checked={c.actif!==false} onChange={e=>setC({...c, actif:e.target.checked})}/> Actif</label>}
+        <div style={{display:'flex',gap:6}}><button className="btn btn-sm btn-p" onClick={sauverCpt}>Enregistrer</button><button className="btn btn-sm" onClick={()=>setC(null)}>Annuler</button></div></div>}
+    </div>
+    <div className="card"><div style={{display:'flex',alignItems:'center'}}><div className="fh" style={{fontSize:14}}>Plan comptable</div>{!p && <button className="btn btn-sm" style={{marginLeft:'auto'}} onClick={()=>setP({code:'', nom:'', type:'Dépense'})}>+ Poste</button>}</div>
+      {p && <div style={{display:'flex',gap:6,margin:'8px 0',flexWrap:'wrap'}}><input value={p.code} onChange={e=>setP({...p, code:e.target.value})} placeholder="Code" style={{width:70}}/><input value={p.nom} onChange={e=>setP({...p, nom:e.target.value})} placeholder="Nom" style={{flex:1}}/>
+        <select value={p.type} onChange={e=>setP({...p, type:e.target.value})}>{['Actif','Passif','Capitaux','Revenu','Dépense'].map(x=><option key={x}>{x}</option>)}</select><button className="btn btn-sm btn-p" onClick={sauverPoste}>Ajouter</button><button className="btn btn-sm" onClick={()=>setP(null)}>✕</button></div>}
+      <div style={{maxHeight:420,overflowY:'auto'}}>{D.plan.map(x=><div key={x.code} style={{display:'flex',gap:8,fontSize:12.5,padding:'2px 0'}}><b style={{width:46}}>{x.code}</b><span style={{flex:1}}>{x.nom}</span><span className="muted">{x.type}</span></div>)}</div>
+    </div>
+  </div>;
+}
+
+
 class Parechoc extends React.Component {
   constructor(p){ super(p); this.state = {err:null}; }
   static getDerivedStateFromError(err){ return {err}; }
@@ -24215,6 +24668,9 @@ function App(){
   // v405 : une fois connecté, les factures envoyées par courriel sont inscrites « envoyées » dans le registre (sans rien demander)
   useEffect(()=>{ if(!authed) return; const t = setTimeout(()=>{ factEnvoisAuto(cfg).then(r=>{ if(r && r.n) show(r.n+' facture'+(r.n>1?'s':'')+' trouvée'+(r.n>1?'s':'')+' dans tes courriels envoyés : '+r.nums.map(n=>'#'+n).join(', ')+' — marquée'+(r.n>1?'s':'')+' envoyée'+(r.n>1?'s':'')); }).catch(()=>{}); }, 8000); return ()=>clearTimeout(t); },[authed]);
   const [nav,setNav]=useState('dashboard');
+  /* v807 : compagnie affichée — Saran Électrique ou Gestion William Saran (retenu sur cet appareil) */
+  const [societe,setSociete]=useState(()=>{ try{ return localStorage.getItem('crm_societe')||'saran'; }catch(e){ return 'saran'; } });
+  const changerSociete = v => { setSociete(v); try{ localStorage.setItem('crm_societe', v); }catch(e){} window.scrollTo(0,0); };
   const [navKey,setNavKey]=useState(0);   // recliquer sur l'onglet du menu = revenir à son accueil (ex. tous les clients)
   const [initErr,setInitErr]=useState('');
   const [show,toastNode]=useToast();
@@ -24321,7 +24777,9 @@ function App(){
 
   return <div>
     <div className="topbar">
-      <div style={{display:'flex',alignItems:'center',gap:10}}>{!isDesktop && <button className="btn btn-sm" onClick={()=>setMenuMobile(true)} aria-label="Menu" style={{fontSize:18,padding:'4px 11px'}}>☰</button>}<div className="logo" title="Retour au tableau de bord" onClick={()=>{ NAV_FOCUS = null; if(nav==='dashboard') setNavKey(k=>k+1); setNav('dashboard'); setMenuMobile(false); window.scrollTo(0,0); }}><img src="logo-se.png" alt="" style={{width:30,height:30,flexShrink:0}}/>Saran Électrique <span className="muted" style={{fontWeight:400,fontSize:11.5,fontFamily:'var(--font-body)'}}>{APP_VERSION}</span></div></div>
+      <div style={{display:'flex',alignItems:'center',gap:10}}>{!isDesktop && <button className="btn btn-sm" onClick={()=>setMenuMobile(true)} aria-label="Menu" style={{fontSize:18,padding:'4px 11px'}}>☰</button>}<div className="logo" title="Retour au tableau de bord" onClick={()=>{ NAV_FOCUS = null; if(nav==='dashboard') setNavKey(k=>k+1); setNav('dashboard'); setMenuMobile(false); window.scrollTo(0,0); }}><img src="logo-se.png" alt="" style={{width:30,height:30,flexShrink:0}}/>Saran Électrique <span className="muted" style={{fontWeight:400,fontSize:11.5,fontFamily:'var(--font-body)'}}>{APP_VERSION}</span></div>
+        <select value={societe} onChange={e=>changerSociete(e.target.value)} title="Compagnie affichée" style={{fontSize:12.5,fontWeight:700,padding:'3px 6px',borderRadius:8,border:'1px solid '+(societe==='gestion'?'var(--accent)':'var(--border2)'),background:societe==='gestion'?'rgba(var(--accent-rgb),.15)':'var(--bg3)',color:'var(--text)'}}>
+          <option value="saran">Saran Électrique</option><option value="gestion">Gestion William Saran</option></select></div>
       {isDesktop && <RechercheGlobale cfg={effectiveCfg} refreshKey={refreshKey} aller={allerFiltre}/>}
       <div style={{display:'flex',alignItems:'center',gap:14,flexWrap:'wrap'}}>
         <ConvertisseurBarre compact={!isDesktop}/>
@@ -24347,14 +24805,15 @@ function App(){
     </div>}
     <div className="shell">
       {!isDesktop && menuMobile && <div className="nav-fond" onClick={()=>setMenuMobile(false)}/>}
-      <div className={'nav'+(!isDesktop && menuMobile ? ' ouvert' : '')}>   {/* v711 : icônes, se déplie au survol */}
+      <div className={'nav'+(!isDesktop && menuMobile ? ' ouvert' : '')} style={societe==='gestion' ? {display:'none'} : undefined}>   {/* v711 : icônes, se déplie au survol */}
         {!isDesktop && <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'2px 4px 10px'}}><b className="fh" style={{fontSize:15}}>Menu</b><button className="btn btn-sm" onClick={()=>setMenuMobile(false)} aria-label="Fermer">✕</button></div>}
         <div className="nav-int">{navItems.map(n=><div key={n.id} className={"nav-item"+(nav===n.id || ((n.id==='compta' || n.id==='suivi') && CPT_NAV[nav] && cptGroupe(nav)===n.id) || (n.id==='produits' && nav==='stock')?' active':'')} onClick={()=>{ NAV_FOCUS = null; if(nav===n.id) setNavKey(k=>k+1); setNav(n.id); setMenuMobile(false); window.scrollTo(0,0); }} title={n.label}><span className="nav-ic">{n.icon}</span><span className="nav-lbl">{n.label}</span></div>)}</div>
       </div>
       <div className="main" style={(nav==='agenda' && isDesktop) ? {maxWidth:'none',width:'100%'} : null}>
         {data.err && <div className="card" style={{borderColor:'var(--danger)',marginBottom:14,color:'var(--danger)'}}>{data.err}</div>}
         {!cfg.crmSpreadsheetId && <div className="card" style={{marginBottom:14}}>Configure d'abord l'ID du Google Sheet du CRM dans Réglages, puis clique "Initialiser les onglets".</div>}
-        <Parechoc key={'pc'+nav+navKey} nom="Cette page">
+        {societe==='gestion' && <Parechoc key="gestion" nom="Gestion William Saran"><GestionApp toast={show} isDesktop={isDesktop}/></Parechoc>}
+        {societe!=='gestion' && <Parechoc key={'pc'+nav+navKey} nom="Cette page">
         {nav==='dashboard' && <TableauDeBordView cfg={effectiveCfg} data={data} toast={show} refreshKey={refreshKey} onNavigate={setNav}/>}
         {(nav==='repertoire' || nav==='clients') && <RepertoireView key={'r'+navKey} cfg={effectiveCfg} refreshKey={refreshKey} toast={show} isDesktop={isDesktop} contacts={data.contacts} onAller={allerFiltre}
           rendreSection={cible => cible==='projets' ? <ProjetsView data={data} cfg={effectiveCfg} toast={show} refreshKey={refreshKey}/>
@@ -24376,7 +24835,7 @@ function App(){
         {(nav==='produits' || nav==='stock') && <InventaireSection key={'inv'+navKey} initial={nav==='stock' ? 'inventaire' : ''} cfg={effectiveCfg} toast={show} data={data}/>}
         {nav==='documents' && <DocumentsView key={'doc'+navKey} toast={show}/>}
         {nav==='reglages' && <SettingsView cfg={cfg} setCfg={setCfg} toast={show}/>}
-        </Parechoc>
+        </Parechoc>}
       </div>
     </div>
     {toastNode}
