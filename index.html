@@ -356,7 +356,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v815';   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v816';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -3279,6 +3279,21 @@ function courrielBlocageContracteur(b, job, contact){
     'Merci beaucoup,','','William Saran, Président','Saran Électrique inc.','(438) 490-3412','info@saranelectrique.com'].join('\n');
   return courrielCrm({titre:'✉️ Blocage — '+(contact.nom||'contracteur'), to:contact.to, sujet:'Blocage — '+nomJob.trim(), corps});
 }
+// v816 : vocal .webm/.ogg → .wav (mono 16 kHz) pour qu'il joue partout, iPhone inclus (même fonction que PunchPro v295)
+async function vocalVersWav(blob){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC || typeof OfflineAudioContext==='undefined') throw new Error('AudioContext indisponible');
+  const ac = new AC(); let decoded;
+  try{ decoded = await ac.decodeAudioData(await blob.arrayBuffer()); } finally { try{ ac.close(); }catch(e){} }
+  const rate = 16000, off = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration*rate)), rate);
+  const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start(0);
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const buf = new ArrayBuffer(44+pcm.length*2), v = new DataView(buf), w = (o,t)=>{ for(let i=0;i<t.length;i++) v.setUint8(o+i, t.charCodeAt(i)); };
+  w(0,'RIFF'); v.setUint32(4,36+pcm.length*2,true); w(8,'WAVE'); w(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,pcm.length*2,true);
+  for(let i=0;i<pcm.length;i++){ const x = Math.max(-1, Math.min(1, pcm[i])); v.setInt16(44+i*2, x<0 ? x*0x8000 : x*0x7FFF, true); }
+  return new Blob([buf], {type:'audio/wav'});
+}
 function PjEtapeDetail({job, x, blocages, B, basculerEtape, toast, poSlot, contact}){
   const [form,setForm]=useState(null);   // {type, autre, date, description, lien, note, fichiers:[]}
   const [voir,setVoir]=useState(null);   // id du blocage ouvert
@@ -3287,10 +3302,15 @@ function PjEtapeDetail({job, x, blocages, B, basculerEtape, toast, poSlot, conta
   const bs = (blocages||[]).filter(b=>b.etape===x.id).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   const nomJob = (job.client!=='PART' ? job.client+' ' : '')+job.name;
   const vocal = async () => { if(enreg){ enreg.stop(); return; }
-    try{ const flux = await navigator.mediaDevices.getUserMedia({audio:true}); const rec = new MediaRecorder(flux), morceaux = [];
+    try{ const flux = await navigator.mediaDevices.getUserMedia({audio:true});
+      const typeMp4 = ['audio/mp4;codecs=mp4a.40.2','audio/mp4'].find(t=>MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));   /* v816 : .m4a d'abord (lisible sur iPhone) */
+      const rec = typeMp4 ? new MediaRecorder(flux, {mimeType:typeMp4}) : new MediaRecorder(flux), morceaux = [];
       rec.ondataavailable = e=>morceaux.push(e.data);
-      rec.onstop = ()=>{ flux.getTracks().forEach(t=>t.stop()); const blob = new Blob(morceaux, {type:rec.mimeType||'audio/webm'});
-        setForm(f=>({...f, fichiers:[...(f.fichiers||[]), new File([blob], 'Mémo vocal '+new Date().toLocaleString('fr-CA').replace(/[/:]/g,'-')+'.webm', {type:blob.type})]})); setEnreg(null); };
+      rec.onstop = async ()=>{ flux.getTracks().forEach(t=>t.stop());
+        let type = (rec.mimeType||'audio/webm').split(';')[0].trim() || 'audio/webm', blob = new Blob(morceaux, {type});
+        if(type!=='audio/mp4'){ try{ blob = await vocalVersWav(blob); type = 'audio/wav'; }catch(e){ /* conversion impossible : on garde le fichier d'origine */ } }   /* v816 : .webm → .wav */
+        const ext = type==='audio/mp4' ? 'm4a' : type==='audio/wav' ? 'wav' : type==='audio/ogg' ? 'ogg' : 'webm';
+        setForm(f=>({...f, fichiers:[...(f.fichiers||[]), new File([blob], 'Mémo vocal '+new Date().toLocaleString('fr-CA').replace(/[/:]/g,'-')+'.'+ext, {type})]})); setEnreg(null); };
       rec.start(); setEnreg(rec); }
     catch(e){ toast && toast('Micro non disponible : '+(e.message||e)); } };
   const piecesTexte = f => [...(f.lien ? [{k:'lien', url:f.lien.trim(), nom:/mail\.google/.test(f.lien) ? 'Courriel Gmail' : 'Lien'}] : []), ...(f.note ? [{k:'note', texte:f.note.trim()}] : [])];
