@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v828';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v829';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -12995,6 +12995,11 @@ function CourrielHote({toast}){
   </Modal>;
 }
 // Texte de la « facture à faire » : tout ce qu'il faut pour la refaire dans le logiciel comptable
+// v829 : courriel d'Isa (la technicienne comptable) — lu dans son dossier employé (feuille privée), jamais dans le code
+async function facCourrielIsa(){ try{ const r = await lireCache(DOSSIERS_EMP_ID, 'A1:'+DE_FIN, false), v = r.result.values||[], h = v[0]||[], i = n => h.indexOf(n);
+    const L = v.slice(1).filter(x=>!/^non/i.test(String(x[i('Actif')]||'')) && /@/.test(String(x[i('Courriel')]||'')));
+    const e = L.find(x=>/comptab/i.test(String(x[i('Titre du poste')]||''))) || L.find(x=>/^isabelle$/i.test(String(x[i('Prénom')]||'').trim()));
+    return e ? String(e[i('Courriel')]).trim() : ''; }catch(z){ return ''; } }
 function docTexteAFaire(d, calc){
   const m = n => cvMoney(Math.round((Number(n)||0)*100)/100);
   const L = ['Facture à faire — brouillon '+d.numero+' préparé dans le CRM', '',
@@ -16570,9 +16575,11 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
       if(!peutEnvoyerCourriel()){ await requestToken('consent'); if(!peutEnvoyerCourriel()){ toast && toast('Permission Gmail refusée : le courriel n\'est pas parti.'); return; } }
       const c2 = docCalcul(doc, C.prixDe);
       let pj = null; try{ pj = {nom:'Facture-a-faire-'+doc.numero+'.pdf', type:'application/pdf', base64: await docPdfBase64(docHtml(doc, c2, await planPourImpression(doc), false))}; }catch(e){}
-      const sujet = 'Facture à faire — '+[doc.nom, doc.titre].filter(Boolean).join(' — ')+' (brouillon '+doc.numero+')';
-      await gmailEnvoyer({to:'info@saranelectrique.com', sujet, texte:docTexteAFaire(doc, c2)+(pj ? '' : '\n\n(Le PDF n\'a pas pu être joint : imprime-le depuis le CRM.)'), pj});
-      toast && toast('Facture à faire envoyée à info@saranelectrique.com'+(pj ? ' (PDF joint)' : ''));
+      const isa = doc.fac ? await facCourrielIsa() : '';   // v829 : une facture du parcours (validée) va à Isa, copie à info@
+      const sujet = (isa ? 'Facture à entrer dans Gestion CMEQ — ' : 'Facture à faire — ')+[doc.nom, doc.titre].filter(Boolean).join(' — ')+' (brouillon '+doc.numero+')';
+      const intro = isa ? 'Bonjour Isabelle,\n\nVoici une facture préparée et validée dans le CRM. Entre-la dans Gestion CMEQ telle quelle (montants, conditions : '+(doc.conditions||'Payable sur réception')+', compte '+(doc.compteRev||'4000')+'), puis réponds-moi avec le numéro de facture.\n\n' : '';
+      await gmailEnvoyer({to:isa ? isa+', info@saranelectrique.com' : 'info@saranelectrique.com', sujet, texte:intro+docTexteAFaire(doc, c2)+(pj ? '' : '\n\n(Le PDF n\'a pas pu être joint : imprime-le depuis le CRM.)'), pj});
+      toast && toast('Facture envoyée à '+(isa || 'info@saranelectrique.com')+(pj ? ' (PDF joint)' : ''));
       if(doc.fac && doc.fac.statut!=='Envoyée à Isa'){ setOccupe(''); await enregistrer({fac:facHist(doc.fac, 'Envoyée à Isa')}); }
     }catch(e){ toast && toast('Courriel pas envoyé : '+apiErrMsg(e)); }
     finally{ setOccupe(''); }
@@ -16948,7 +16955,7 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
             {fac.hist.map((h,i)=><div key={i} className="muted">{h.le} — <b style={{color:FAC_COUL[h.statut]}}>{h.statut}</b>{h.par ? ' · '+h.par : ''}{h.note ? ' · '+h.note : ''}</div>)}</details>}
         </div>; })()}
       {d.type==='Facture' && !soumMode && <div style={{display:'flex',justifyContent:'flex-end',marginTop:8}}>
-        <button className="btn btn-sm btn-p" disabled={!!occupe || ((d.fac||{}).statut && !['Validée','Envoyée à Isa'].includes((d.fac||{}).statut))} onClick={envoyerAFaire} title="Courriel de info@ à info@ : « Facture à faire », avec le brouillon en PDF">{occupe==='envoi' ? 'Envoi…' : '📧 Envoyer la facture à faire'}</button></div>}
+        <button className="btn btn-sm btn-p" disabled={!!occupe || ((d.fac||{}).statut && !['Validée','Envoyée à Isa'].includes((d.fac||{}).statut))} onClick={envoyerAFaire} title="Courriel de info@ à info@ : « Facture à faire », avec le brouillon en PDF">{occupe==='envoi' ? 'Envoi…' : ((d.fac) ? '📧 Envoyer à Isa (Gestion CMEQ)' : '📧 Envoyer la facture à faire')}</button></div>}
       {d.type==='Facture' && <div className="muted" style={{fontSize:11.5,marginTop:6,textAlign:'right'}}>Facture = brouillon : « Envoyer la facture à faire » l'envoie à info@ avec le PDF, pour la faire dans le logiciel comptable (numéro officiel).</div>}
     </div>}
 
