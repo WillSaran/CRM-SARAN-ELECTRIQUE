@@ -356,7 +356,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v812';   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v813';   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -7807,7 +7807,7 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
       const d7 = new Date(d); d7.setHours(7,0,0,0); const f = new Date(d); f.setHours(15,30,0,0);
       if(enCouloirs){ const k = couloirs[Math.max(0, Math.min(couloirs.length-1, Math.floor((ev.clientX-rect.left)/rect.width*couloirs.length)))];
         if(k && k!=='autres' && CREW_COLORS[k] && k!==couloirDe(src)){ setEvents(l=>l.map(x=>x.id===src.id && x.calendarId===src.calendarId ? {...x, colorId:k, couleurId:k, labelId:''} : x));
-          attitrerCouleur(src.calendarId, src.id, k, src.labelId).catch(err=>toast('Couleur : '+apiErrMsg(err),'err')); } }
+          attitrerCouleur(src.calendarId, src.id, k, src.labelId).catch(err=>toast('Couleur : '+apiErrMsg(err),'err')).then(()=>appliquerOuCeduler({ev:src, allDay:false, debut:d7, fin:f})); return; } }   /* v813 : l'un après l'autre */
       appliquerOuCeduler({ev:src, allDay:false, debut:d7, fin:f}); return; }
     appliquerOuCeduler({ev:src, allDay:false, debut, fin:new Date(debut.getTime()+dureeDe(src, debut))});
   }
@@ -7815,18 +7815,21 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
   async function dropSemaine(ev, d, k, srcDonnee){
     const src = srcDonnee || panneauDragRef.current; if(!src) return;
     const versGars = CREW_COLORS[k] && couloirDe(src)!==k && src.calendarId===CREW_CAL;
-    dropMois(ev, d, src);
-    if(!versGars) return;
+    if(!versGars){ dropMois(ev, d, src); return; }
+    /* v813 : changer de gars ET de journée — l'un APRÈS l'autre (avant : les deux partaient en même temps et Google gardait l'ancienne date → la job restait au lundi) */
+    ev.preventDefault(); ev.stopPropagation(); panneauDragRef.current = null;
     setEvents(l=>l.map(x=>x.id===src.id && x.calendarId===src.calendarId ? {...x, colorId:k, couleurId:k} : x));
-    try{ await attitrerCouleur(src.calendarId, src.id, k, src.eventLabelId); toast('Attitrée à '+equipeNom(k)+'.', 'ok'); }
+    try{ await attitrerCouleur(src.calendarId, src.id, k, src.eventLabelId); }
     catch(e){ toast('Erreur (employé) : '+apiErrMsg(e), 'err'); }
+    await dropMois({preventDefault(){}, stopPropagation(){}}, d, src);
+    toast('Attitrée à '+equipeNom(k)+' — '+cvFmtDay(localDateStr(d))+'.', 'ok');
     setReloadKey(x=>x+1);
   }
   function dropMois(ev, d, srcDonnee){
     const src = srcDonnee || panneauDragRef.current; if(!src) return; ev.preventDefault(); ev.stopPropagation(); panneauDragRef.current = null;
-    if(src.allDay){ appliquerOuCeduler({ev:src, allDay:true, date:localDateStr(d)}); return; }
+    if(src.allDay){ return appliquerOuCeduler({ev:src, allDay:true, date:localDateStr(d)}); }
     const o = new Date(src.start), debut = new Date(d); debut.setHours(o.getHours(), o.getMinutes(), 0, 0);
-    appliquerOuCeduler({ev:src, allDay:false, debut, fin:new Date(debut.getTime()+dureeDe(src))});
+    return appliquerOuCeduler({ev:src, allDay:false, debut, fin:new Date(debut.getTime()+dureeDe(src))});
   }
   async function faireCedule(versCrew){
     const c = cedule; setCedule(null); if(!c) return;
