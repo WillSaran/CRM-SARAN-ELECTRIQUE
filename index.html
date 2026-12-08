@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v832';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v833';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -642,7 +642,7 @@ async function listCalendarEventsRange(calendarIds, timeMinISO, timeMaxISO, q){ 
         const resp = await window.gapi.client.calendar.events.list({
           calendarId:calId.trim(), timeMin:timeMinISO, timeMax:timeMaxISO,
           singleEvents:true, orderBy:'startTime', maxResults:2500, pageToken, ...(q ? {q} : {}),
-          fields:'nextPageToken,items(id,summary,start,end,location,description,colorId,attachments,htmlLink)'
+          fields:'nextPageToken,items(id,summary,start,end,location,description,colorId,attachments,htmlLink,extendedProperties)'
         });
         (resp.result.items||[]).forEach(e=>{
           all.push({
@@ -650,7 +650,7 @@ async function listCalendarEventsRange(calendarIds, timeMinISO, timeMaxISO, q){ 
             start:(e.start&&(e.start.dateTime||e.start.date))||'',
             end:(e.end&&(e.end.dateTime||e.end.date))||'',
             allDay:!(e.start&&e.start.dateTime), location:e.location||'', description:e.description||'',
-            colorId:e.colorId||'', calColor:calCouleurs[calId.trim()]||'', calendarId:calId.trim(), attachments:e.attachments||[], htmlLink:e.htmlLink||'', created:e.created||''   // v437 : date de création (âge des jobs en attente)
+            colorId:e.colorId||'', calColor:calCouleurs[calId.trim()]||'', calendarId:calId.trim(), attachments:e.attachments||[], htmlLink:e.htmlLink||'', created:e.created||'', relance:((e.extendedProperties||{}).private||{}).relanceLe||''   // v437 : date de création (âge des jobs en attente)
           });
         });
         pageToken = resp.result.nextPageToken;
@@ -7032,10 +7032,11 @@ function EditEventModal({cfg, event, job, onClose, onSaved, toast}){
                       : [salut, '', 'Je vous propose le rendez-vous suivant :', ...bloc, 'Est-ce que ça vous convient ? Un simple « oui » en réponse suffit. Sinon, donnez-moi vos disponibilités et on trouvera un autre moment.'] } };
         const m = M[sel.type] || M.job; return {sujet:'Saran Électrique · '+m.sujet, corps:[...m.corps, ...sig].join('\n')}; };
       const sel0 = {type:'job', ton:(tu || (job && job.c && job.c.code && job.c.code!=='PART')) ? 'tu' : 'vous'};
-      await courrielCrm({to:C.courriel, titre:'✉️ Écrire au client — '+(C.nom||titre), gen, sel:sel0, ...gen(sel0),
+      const envoye = await courrielCrm({to:C.courriel, titre:'✉️ Écrire au client — '+(C.nom||titre), gen, sel:sel0, ...gen(sel0),
         choix:[{cle:'type', label:'Message', options:[{v:'job',l:'✅ Confirmer / rappel'},{v:'rdv',l:'📅 Proposer un rendez-vous'}]},
                {cle:'ton', label:'Pour', options:[{v:'vous',l:'🏠 Particulier (vous)'},{v:'tu',l:'🏗️ Entrepreneur (tu)'}]}],
         note:'Choisis le modèle, retouche au besoin. Rien ne part tant que tu ne cliques pas Envoyer.'});
+      if(envoye){ try{ await window.gapi.client.calendar.events.patch({calendarId:event.calendarId||event.calId, eventId:event.id, resource:{extendedProperties:{private:{relanceLe:new Date().toISOString().slice(0,10)}}}}); onSaved && onSaved(); }catch(e){ console.warn('relance non marquée', e); } }   /* v833 : ✓ sur ✉️ dans l'agenda */
       return; }
     const rappel = ['Pas de courriel au dossier pour ce client — à aviser par téléphone ou texto.', '',
       'Job : '+(titre||''), 'Client : '+(C.nom||'—'), 'Téléphone : '+(C.tel||'— (pas au dossier)'), 'Adresse : '+(ou||'—'), 'Passage prévu : '+quand].join('\n');
@@ -7471,13 +7472,16 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
   const attribuer = (e, k) => { setEvents(l=>l.map(x=>x.id===e.id && x.calendarId===e.calendarId ? {...x, colorId:k, couleurId:k, labelId:''} : x));
     attitrerCouleur(e.calendarId, e.id, k, e.labelId).then(()=>{ toast('Attitrée à '+equipeNom(k)+'.','ok'); setReloadKey(n=>n+1); }).catch(err=>{ toast('Couleur : '+apiErrMsg(err),'err'); setReloadKey(n=>n+1); }); };
   // v824 : coin en haut à droite de chaque événement (jour, semaine, mois) — 📎 pièces jointes, ✉️ écrire au client, 🛒 commander le stock
+  const coche = <span style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#1e8e3e',fontWeight:900,fontSize:13,textShadow:'0 0 2px #fff, 0 0 2px #fff',pointerEvents:'none'}}>✓</span>;   /* v833 */
+  const cmdPlacee = ev => { if(String(ev.description||ev.desc||'').includes(CMD_TITRE)) return true; const x = ev && ev.id ? (jobParEv[ev.id] || null) : null; if(!x || !x.e) return false;
+    try{ const c = cvCmd(commandes, x.j, x.e); return !!c && c.statut==='Placée'; }catch(er){ return false; } };
   const coin = (e, survol, otNo, otI) => { if(onChoisir) return null; const L = e.attachments||[], stop = ev=>ev.stopPropagation();
     const pas = {display:'inline-block',cursor:'pointer',background:'var(--bg2)',color:'var(--text)',borderRadius:4,padding:'0 4px',fontSize:10.5,lineHeight:'16px',fontWeight:800,boxShadow:'0 1px 2px rgba(0,0,0,.3)'};
     return <span className={'ev-coin'+(survol ? ' ev-coin-h' : '')} style={{position:'absolute',top:2,right:2,display:'flex',gap:2,zIndex:3}} onPointerDown={stop} onPointerUp={stop} onMouseDown={stop}>
       {(otNo || otI>=0) && <span role="button" style={pas} title={'Ordre de travail'+(otNo ? ' #'+otNo : '')+(otI>=0 ? ' — voir la feuille' : '')} onClick={ev=>{ stop(ev); if(otI>=0) setPjVoir({ev:e, i:otI}); else setEditEvent(e); }}>OT{otNo ? ' '+otNo : ''}</span>}
       {L.length>0 && <span role="button" style={pas} title={'Pièces jointes : '+L.map(a=>a.title).join(' · ')} onClick={ev=>{ stop(ev); setPjVoir({ev:e, i:0}); }}>📎{L.length>1 ? L.length : ''}</span>}
-      <span role="button" style={pas} title="Écrire au client — confirmer la job, proposer un rendez-vous ou faire un rappel" onClick={ev=>{ stop(ev); setEditEvent({...e, __action:'ecrire'}); }}>✉️</span>
-      <span role="button" style={pas} title="Commander le stock pour cette job" onClick={ev=>{ stop(ev); BC_PREFILL = {id:e.id, day:String(e.start||'').slice(0,10), title:e.title}; CRM_ALLER && CRM_ALLER('commandes', {}); }}>🛒</span>
+      <span role="button" style={{...pas, position:'relative'}} title={e.relance ? 'Client relancé le '+cvFmtDay(e.relance)+' — cliquer pour écrire de nouveau' : 'Écrire au client — confirmer la job, proposer un rendez-vous ou faire un rappel'} onClick={ev=>{ stop(ev); setEditEvent({...e, __action:'ecrire'}); }}>{e.relance ? <span style={{opacity:.45}}>✉️</span> : '✉️'}{e.relance && coche}</span>
+      <span role="button" style={{...pas, position:'relative'}} title={cmdPlacee(e) ? 'Commande envoyée — cliquer pour un autre bon' : 'Commander le stock pour cette job'} onClick={ev=>{ stop(ev); BC_PREFILL = {id:e.id, day:String(e.start||'').slice(0,10), title:e.title}; CRM_ALLER && CRM_ALLER('commandes', {}); }}>{cmdPlacee(e) ? <span style={{opacity:.45}}>🛒</span> : '🛒'}{cmdPlacee(e) && coche}</span>
     </span>; };
   const pastilles = e => !isDesktop || !sansEquipe(e) ? null : <span style={{display:'inline-flex',gap:3,marginRight:4,verticalAlign:'middle'}} onPointerDown={ev=>ev.stopPropagation()} onMouseDown={ev=>ev.stopPropagation()}>
     {EQUIPES_ORDRE.filter(k=>CREW_COLORS[k]).map(k=><span key={k} title={'Attitrer à '+equipeNom(k)} draggable={false}
