@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v840';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v841';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -12884,6 +12884,24 @@ function docAParts(d, calc){ const out = [], B = docBorne(d, calc); if(B.prix>0)
   // v742 : prix d'un bloc changé à la main à l'étape 5 (d.aparts = {titre: prix}) — c'est lui qui est imprimé et compté
   const ov = d.aparts || {};
   return out.map(x=>{ const v = cvNum(ov[x.titre]); return (v!=null && String(ov[x.titre]).trim()!=='') ? {...x, prixLignes:x.prix, prix:v, manuel:true} : {...x, prixLignes:x.prix}; }); }
+// v841 : codes de main-d'œuvre — FACTURES seulement (règles de William, 9 déc. 2026)
+//   Cuisines Rive-Sud : SA01 + SA02 pour les heures d'apprenti · Payne : SA04 en tout temps
+//   client qui n'est pas un contracteur, 1 h ou moins : SA10 (prix fixe) · tous les autres : SA01, même quand c'est un apprenti
+const FAC_MO_CHOIX = [['','Auto'],['SA01','SA01 — toutes les heures'],['CRS','SA01 + SA02 (apprenti)'],['SA04','SA04 — toutes les heures'],['SA10','SA10 — 1 h ou moins']];
+function facClientCode(d){
+  const t = String(d.titre||'').trim().split(/\s+/)[0].toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(t && CLIENT_CODES[t]) return t==='PY' ? 'PAY' : t;
+  return repContrDeNom(d.nom) || '';
+}
+function facRegleMO(d, h){
+  const man = String(d.codeMO||'');
+  if(man) return {code:man, raison:'choisi à la main'};
+  const c = facClientCode(d);
+  if(c==='CRS') return {code:'CRS', raison:'Cuisines Rive-Sud'};
+  if(c==='PAY') return {code:'SA04', raison:'Payne'};
+  if(!c && h>0 && h<=1) return {code:'SA10', raison:'particulier, 1 h ou moins'};
+  return {code:'SA01', raison:c ? 'contracteur '+c : (h>1 ? 'particulier, plus de 1 h' : 'par défaut')};
+}
 function docCalcul(d, prixDe){
   const h1 = d.jours.reduce((t,j)=>t+(cvNum(j.sa01)||0),0), h2 = d.jours.reduce((t,j)=>t+(cvNum(j.sa02)||0),0);
   const px = (code, l) => l && l.prix!=='' && l.prix!=null ? (cvNum(l.prix)||0) : (prixDe(code, l && l.unite)||0);
@@ -12891,11 +12909,19 @@ function docCalcul(d, prixDe){
   // v742 : un bloc « à part » (cordon, borne) dont le prix a été changé à la main (d.aparts) remplace la somme de ses lignes
   const ov = d.aparts || {}; if(Object.keys(ov).length){ const g = {}; d.lignes.forEach(l=>{ const t = String(l.apart||'').trim(); if(t && cvNum(l.qte)) g[t] = (g[t]||0) + px(l.code,l)*(cvNum(l.qte)||0); });
     Object.entries(g).forEach(([t,p])=>{ const v = cvNum(ov[t]); if(v!=null && String(ov[t]).trim()!=='') mat += v-p; }); }
-  const mo = h1*(prixDe('SA01')||0) + h2*(prixDe('SA02')||0);
+  let mo = h1*(prixDe('SA01')||0) + h2*(prixDe('SA02')||0), moL = null, regle = null;
+  if(d.type==='Facture'){
+    const h = h1+h2, R = k => prixDe(k)||0; regle = facRegleMO(d, h);
+    if(regle.code==='CRS') moL = [h1 ? {code:'SA01', lib:'Électriciens', q:h1+' H', p:R('SA01'), tot:h1*R('SA01')} : null, h2 ? {code:'SA02', lib:'Apprentis', q:h2+' H', p:R('SA02'), tot:h2*R('SA02')} : null].filter(Boolean);
+    else if(regle.code==='SA04') moL = h ? [{code:'SA04', lib:'Main-d\'œuvre', q:h+' H', p:R('SA04'), tot:h*R('SA04')}] : [];
+    else if(regle.code==='SA10') moL = h ? [{code:'SA10', lib:'Appel de service — 1 h ou moins de main-d\'œuvre', q:'1 UN', p:R('SA10')||220, tot:R('SA10')||220}] : [];
+    else moL = h ? [{code:'SA01', lib:'Électriciens', q:h+' H', p:R('SA01'), tot:h*R('SA01')}] : [];
+    mo = moL.reduce((t,x)=>t+x.tot, 0); }
   const depl = d.depl ? (prixDe('DEPL')||0) : 0, quin = d.quin ? (prixDe('QUIN')||0) : 0;
   const st = cvNum(d.forfait)!=null && d.forfait!=='' ? cvNum(d.forfait) : mat+mo+depl+quin;
   const tps = arrondi(st*TPS), tvq = arrondi(st*TVQ);
-  return {h1, h2, r1:prixDe('SA01')||0, r2:prixDe('SA02')||0, mat:arrondi(mat), mo:arrondi(mo), depl, quin, st:arrondi(st), tps, tvq, total:arrondi(st+tps+tvq), px};
+  const moTxt = moL ? moL.map(x=>x.code+' '+x.q.toLowerCase()).join(' + ') : '';
+  return {h1, h2, r1:prixDe('SA01')||0, r2:prixDe('SA02')||0, mat:arrondi(mat), mo:arrondi(mo), moL, moTxt, regle, depl, quin, st:arrondi(st), tps, tvq, total:arrondi(st+tps+tvq), px};
 }
 
 // v112 : page « Plan des travaux » (photos annotées, titre et notes), 2 par rangée
@@ -12956,8 +12982,9 @@ function docHtml(d, calc, plan, imprimer){
   } else if(prix){
     const r = (c,t,q,p) => '<tr><td>'+c+'</td><td>'+t+'</td><td class="n">'+q+'</td><td class="n">'+m(p)+'</td><td class="n">'+m(p*(cvNum(q)||1))+'</td></tr>';
     if(calc.depl) autres += r('DEPL','Déplacement','1 UN',calc.depl);
-    if(calc.h1) autres += r('SA01','Électriciens',calc.h1+' H',calc.r1);
-    if(calc.h2) autres += r('SA02','Apprentis',calc.h2+' H',calc.r2);
+    if(calc.moL) calc.moL.forEach(x=>{ autres += r(x.code, x.lib, x.q, x.p); });
+    else { if(calc.h1) autres += r('SA01','Électriciens',calc.h1+' H',calc.r1);
+      if(calc.h2) autres += r('SA02','Apprentis',calc.h2+' H',calc.r2); }
     if(calc.quin) autres += r('QUIN','Quincaillerie','1 UN',calc.quin);
   } else {
     if(d.depl) autres += '<tr><td>DEPL</td><td>Déplacement</td><td class="n">1 UN</td></tr>';
@@ -13112,7 +13139,7 @@ function docTexteAFaire(d, calc){
   L.push('', 'Visites :'); d.jours.filter(j=>j.date || cvNum(j.sa01) || cvNum(j.sa02)).forEach(j=>L.push('  '+(j.date||'')+(cvNum(j.sa01) ? ' · SA01 '+j.sa01+' h' : '')+(cvNum(j.sa02) ? ' · SA02 '+j.sa02+' h' : '')));
   const forfait = cvNum(d.forfait)!=null && d.forfait!=='';
   if(forfait) L.push('', 'Prix forfaitaire (avant taxes) : '+m(d.forfait));
-  else { L.push('', 'Main-d\'œuvre : '+m(calc.mo)+(calc.h1 ? ' (SA01 '+calc.h1+' h × '+m(calc.r1)+')' : '')+(calc.h2 ? ' (SA02 '+calc.h2+' h × '+m(calc.r2)+')' : ''));
+  else { L.push('', 'Main-d\'œuvre : '+m(calc.mo)+(calc.moL ? ' ('+calc.moL.map(x=>x.code+' '+x.q+' × '+m(x.p)).join(' + ')+(calc.regle ? ' — '+calc.regle.raison : '')+')' : (calc.h1 ? ' (SA01 '+calc.h1+' h × '+m(calc.r1)+')' : '')+(calc.h2 ? ' (SA02 '+calc.h2+' h × '+m(calc.r2)+')' : '')));
     if(calc.depl) L.push('Déplacement : '+m(calc.depl)); if(calc.quin) L.push('Quincaillerie : '+m(calc.quin)); }
   const lg = d.lignes.filter(l=>cvNum(l.qte));
   if(lg.length){ L.push('', 'Matériel :'); lg.forEach(l=>L.push('  '+(l.code||'')+' — '+(l.desc||'')+' · '+l.qte+' '+(l.unite||'')+(forfait ? '' : ' × '+m(calc.px(l.code, l))))); }
@@ -16588,7 +16615,8 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
   const [d,setD]=useState(()=>{ const o = DOC_OUVRIR; DOC_OUVRIR = null; if(o){ try{ return docDepuisLigne(o); }catch(e){} }
     const p = DOC_PREFILL; DOC_PREFILL = null; return p ? {...nouveauDoc(), ...p, ...(typeFixe ? {type:typeFixe} : {})} : nouveauDoc(); });
   useEffect(()=>{ if(d.type==='Facture') paieEmpLire(false); },[d.type]);   // v827 : no de TPS / TVQ sur le PDF
-  const [noCmeq,setNoCmeq]=useState('');
+  const [noCmeq,setNoCmeq]=useState(''), [apOuv,setApOuv]=useState(false);
+  useEffect(()=>{ if(!C.lu || !d.lignes.some(l=>l.apMatch)) return; setD(x=>({...x, lignes:facApparier(x.lignes, C)})); },[d.lignes, C.lu]);   // v841
   useEffect(()=>{ if(!C.lu || !d.lignes.some(l=>!l.fige)) return;
     setD(x=>({...x, lignes:x.lignes.map(l=>{ if(l.fige) return l; const v = (l.prix==='' || l.prix==null) ? C.prixDe(l.code, l.unite) : null;
       return {...l, fige:true, ...(v!=null ? {prix:String(v)} : {})}; })})); },[d.lignes, C.lu]);
@@ -16903,9 +16931,9 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
         onPatch={pa=>setD(x=>({...x, lignes:x.lignes.map((y,i)=>i===ficheM ? {...y, ...pa} : y)}))}/>}
       {aCommander && choisies.length>0 && <MaterielACommander d={d} lignes={choisies} toast={toast} onNavigate={onNavigate}/>}
       {affichees.length>0 && <div style={{marginBottom:8,border:'1px solid var(--border2)',borderRadius:8}}>
-        {affichees.map(l=><div key={l.code} style={{display:'flex',gap:6,alignItems:'center',padding:'5px 8px',borderBottom:'1px solid var(--border)',fontSize:13,flexWrap:'wrap'}}>
+        {affichees.map(l=><div key={l.code} title={l.aConfirmer ? 'Pas trouvé dans le catalogue : « '+(l.apTxt||l.desc)+' » — clique pour choisir le produit et le prix' : undefined} style={{display:'flex',gap:6,alignItems:'center',padding:'5px 8px',borderBottom:'1px solid var(--border)',fontSize:13,flexWrap:'wrap',...(l.aConfirmer ? {background:'color-mix(in srgb, var(--warning) 18%, transparent)'} : {})}}>
           <span onClick={()=>setFicheM(d.lignes.indexOf(l))} title="Coût, profit, temps de pose — et modifier" style={{display:'flex',gap:6,flex:'1 1 230px',cursor:'pointer',minWidth:0}}>
-            <b style={{minWidth:90,textDecoration:'underline dotted'}}>{l.code || 'ℹ'}</b><span style={{flex:1}}>{l.desc}</span></span>
+            <b style={{minWidth:90,textDecoration:'underline dotted'}}>{l.code || 'ℹ'}</b><span style={{flex:1}}>{l.desc}{l.aConfirmer && <span style={{color:'var(--warning)',fontSize:11.5,fontWeight:600}}> · prix à confirmer</span>}</span></span>
           <input value={l.qte} inputMode="decimal" onChange={e=>changerQte(l, 0, e.target.value)} style={{width:56,textAlign:'right'}}/><span className="muted" style={{fontSize:11.5}}>{l.unite}</span>
           {prix && <input value={l.prix} inputMode="decimal" placeholder={C.prixDe(l.code, l.unite)!=null ? String(C.prixDe(l.code, l.unite)) : 'prix'} onChange={e=>setD(x=>({...x, lignes:x.lignes.map(y=>y.code===l.code?{...y,prix:e.target.value}:y)}))} style={{width:70,textAlign:'right'}} title="Prix unitaire (vide = ton prix habituel)"/>}
           {prix && <span style={{width:80,textAlign:'right'}}>{cvMoney(calc.px(l.code,l)*(cvNum(l.qte)||0))}</span>}
@@ -16956,7 +16984,7 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
               <span style={{width:34,textAlign:'right',fontWeight:700}}>{n}</span><span className="muted" style={{minWidth:80}}>{l.code}</span><span style={{flex:1}}>{l.desc}</span>
               <span className="muted" style={{whiteSpace:'nowrap'}}>{cvMoney(pu)}</span><b style={{width:80,textAlign:'right',whiteSpace:'nowrap'}}>{cvMoney(pu*n)}</b></div>; })}
             {!matL.length && <span className="muted">Aucun article.</span>}</div>}
-          <span>Main-d'œuvre <span className="muted">({calc.h1} h SA01{calc.h2 ? ' + '+calc.h2+' h SA02' : ''})</span></span><b style={{textAlign:'right'}}>{cvMoney(calc.mo)}</b>
+          <span>Main-d'œuvre <span className="muted">({calc.moL ? calc.moTxt+' — '+calc.regle.raison : calc.h1+' h SA01'+(calc.h2 ? ' + '+calc.h2+' h SA02' : '')})</span></span><b style={{textAlign:'right'}}>{cvMoney(calc.mo)}</b>
           {/* v651 : cases Déplacement / Quincaillerie aussi à l'étape 5 (décocher = la ligne disparaît du prix et du PDF) */}
           <label style={{display:'flex',gap:5,alignItems:'center',cursor:'pointer'}}><input type="checkbox" checked={!!d.depl} onChange={e=>maj({depl:e.target.checked})}/> Déplacement</label><b style={{textAlign:'right',opacity:d.depl?1:.45}}>{cvMoney(calc.depl)}</b>
           <label style={{display:'flex',gap:5,alignItems:'center',cursor:'pointer'}}><input type="checkbox" checked={!!d.quin} onChange={e=>maj({quin:e.target.checked})}/> Quincaillerie</label><b style={{textAlign:'right',opacity:d.quin?1:.45}}>{cvMoney(calc.quin)}</b>
@@ -16995,7 +17023,7 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
         return <button key={k} className={'btn btn-sm'+(on?' btn-p':'')} style={{fontSize:11.5,padding:'2px 8px'}} title={t} onClick={()=>maj({remarques: on ? String(d.remarques||'').replace(t,'').replace(/\n{2,}/g,'\n').trim() : [String(d.remarques||'').trim(), t].filter(Boolean).join('\n')})}>{on ? '✓ ' : '+ '}{l}</button>; })}</div>
       {prix && <div style={{marginTop:8,fontSize:13.5,display:'grid',gap:2,justifyItems:'end'}}>
         {!(d.forfait!=='' && d.forfait!=null) && <>
-          {calc.mo>0 && <div>Main-d'œuvre ({calc.h1} h SA01{calc.h2?' + '+calc.h2+' h SA02':''}) : <b>{cvMoney(calc.mo)}</b></div>}
+          {calc.mo>0 && <div>Main-d'œuvre ({calc.moL ? calc.moTxt : calc.h1+' h SA01'+(calc.h2?' + '+calc.h2+' h SA02':'')}) : <b>{cvMoney(calc.mo)}</b></div>}
           {(calc.h1+calc.h2)>0 && !calc.mo && <div className="muted" style={{fontSize:12}}>Entre tes taux horaires dans ⚙ Taux.</div>}
           {calc.mat>0 && <div>Matériel : <b>{cvMoney(calc.mat)}</b></div>}
           {calc.depl>0 && <div>Déplacement : <b>{cvMoney(calc.depl)}</b></div>}
@@ -17039,8 +17067,32 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
             {autre && <label style={{fontSize:12}}>Autre condition<br/><input value={d.conditions||''} onChange={e=>maj({conditions:e.target.value})} placeholder="ex. 50 % au début, 50 % à la fin" style={{width:220}}/></label>}
             <label style={{fontSize:12}}>Compte de revenu<br/>
               <select value={d.compteRev||'4000'} onChange={e=>maj({compteRev:e.target.value})}>{FAC_COMPTES.map(([n,l])=><option key={n} value={n}>{n} — {l}</option>)}</select></label>
-            {d.ap && <span className="muted" style={{fontSize:12}}>AP {d.ap}{d.apPdf ? <> · <a href={d.apPdf} target="_blank" rel="noopener" style={{color:'var(--accent)'}}>PDF</a></> : null}</span>}
+            <label style={{fontSize:12}}>Main-d'œuvre facturée<br/>
+              <select value={d.codeMO||''} onChange={e=>maj({codeMO:e.target.value})}>{FAC_MO_CHOIX.map(([k,l])=><option key={k} value={k}>{k ? l : 'Auto — '+(calc.regle ? (calc.regle.code==='CRS' ? 'SA01 + SA02' : calc.regle.code)+' ('+calc.regle.raison+')' : '')}</option>)}</select></label>
+            {calc.regle && ['SA04','SA10'].includes(calc.regle.code==='CRS' ? '' : calc.regle.code) && !C.prixDe(calc.regle.code) && <span style={{fontSize:12,color:'var(--warning)'}}>⚠️ {calc.regle.code} n'a pas de prix dans le catalogue{calc.regle.code==='SA10' ? ' (220 $ utilisé)' : ''} — ⚙ Taux</span>}
           </div>
+          <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',fontSize:12}}>
+            <span className="muted">AP sur cette facture :</span>{d.apPdf && <a href={d.apPdf} target="_blank" rel="noopener" style={{color:'var(--accent)'}}>PDF du 1er AP</a>}
+            {[...new Set([d.ap, ...(d.aps||[])].filter(Boolean))].map(n=><span key={n} style={{padding:'1px 8px',border:'1px solid var(--border)',borderRadius:10}}>{n}</span>)}
+            {!(d.ap || (d.aps||[]).length) && <span className="muted">aucun</span>}
+            {!['Comptabilisée','Annulée'].includes(st) && <button className="btn btn-sm" onClick={()=>setApOuv(o=>!o)}>＋ Ajouter un AP</button>}
+          </div>
+          {apOuv && (()=>{ const deja = new Set([d.ap, ...(d.aps||[])].filter(Boolean)), code = facClientCode(d), adr = cvNorm(d.adresse).slice(0,14), nom = cvNorm(d.nom);
+            const L = FAC_APS.filter(a=>!deja.has(a.numero)), lie = a => (code && String(a.job).trim().split(/\s+/)[0].toUpperCase()===code) || (adr.length>=6 && cvNorm(a.adresse).startsWith(adr)) || (nom.length>=4 && cvNorm(a.job).includes(nom));
+            const proches = L.filter(lie), autres = L.filter(a=>!lie(a));
+            const ajouter = a => { const j0 = d.jours.filter(j=>j.date || cvNum(j.sa01) || cvNum(j.sa02));
+              maj({jours:[...j0, {date:a.date, sa01:a.h1 ? String(a.h1) : '', sa02:a.h2 ? String(a.h2) : ''}], lignes:[...d.lignes, ...facLignesAp(a)],
+                aps:[...deja, a.numero], travaux:[d.travaux, a.desc].filter(Boolean).join(' / ')}); setApOuv(false); toast && toast('AP '+a.numero+' ajouté : '+((a.h1||0)+(a.h2||0))+' h et '+(a.mats||[]).length+' article(s). Enregistre la facture.'); };
+            const rangee = a => <div key={a.numero} style={{display:'flex',gap:8,alignItems:'center',padding:'4px 0',borderTop:'1px solid var(--border)',fontSize:12.5}}>
+              <span style={{flex:1,minWidth:0}}><b>{a.numero}</b> {a.job} <span className="muted">· {cvFmtDay(a.date)} · {(a.h1||0)+(a.h2||0)} h{(a.mats||[]).length ? ' · '+a.mats.length+' article(s)' : ''}</span></span>
+              <button className="btn btn-sm btn-p" onClick={()=>ajouter(a)}>Ajouter</button></div>;
+            return <div style={{border:'1px dashed var(--border2)',borderRadius:8,padding:'6px 10px'}}>
+              {!FAC_APS.length && <div className="muted" style={{fontSize:12.5}}>Ouvre la facture à partir de Comptabilité › Facturation pour voir les AP à facturer.</div>}
+              {proches.length>0 && <><div style={{fontSize:12,fontWeight:600}}>Même client ou même adresse</div>{proches.map(rangee)}</>}
+              {FAC_APS.length>0 && !proches.length && <div className="muted" style={{fontSize:12.5}}>Aucun autre AP pas facturé pour ce client ou cette adresse.</div>}
+              {autres.length>0 && <details style={{marginTop:4}}><summary className="muted" style={{fontSize:12,cursor:'pointer'}}>Tous les autres AP à facturer ({autres.length})</summary>{autres.map(rangee)}</details>}
+            </div>; })()}
+
           <div style={{display:'flex',gap:4,flexWrap:'wrap',alignItems:'center',fontSize:12}}>
             {FAC_STATUTS.filter(x=>x!=='Annulée' || st==='Annulée').map((x,i)=><span key={x} style={{padding:'2px 8px',borderRadius:10,fontWeight:x===st?700:400,color:x===st?'#fff':FAC_COUL[x],background:x===st?FAC_COUL[x]:'transparent',border:'1px solid '+FAC_COUL[x]}}>{x}</span>)}
           </div>
@@ -22521,9 +22573,28 @@ function apNumLire(m){
   let h1 = 0, h2 = 0; const rh = /SA\s*0?([12])\b[^\n\d]*?(\d+(?:[.,]\d+)?)\s*h/gi; let y; while((y = rh.exec(hTxt))){ const v = parseFloat(y[2].replace(',','.'))||0; if(y[1]==='2') h2 += v; else h1 += v; }
   const desc = ((t.match(/DESCRIPTION\s*:\s*([\s\S]*?)\n\s*(?:MAT[ÉE]RIEL|Date\s*:)/i) || [])[1] || '').replace(/\s*\n\s*/g,' ').trim();
   const mat = ((t.match(/MAT[ÉE]RIEL\s*:\s*\n?([\s\S]*?)\n\s*Date\s*:/i) || [])[1] || '').trim();
+  const mats = []; mat.split('\n').forEach(l=>{ const z = l.match(/^\s*(\d+(?:[.,]\d+)?)\s*[×x\*]\s*(.+?)\s*$/i); if(z) mats.push({qte:z[1].replace(',','.'), desc:z[2]}); });
   return {id:m.id, quand:+m.internalDate, job:sm[1] || champ(/pour la job :\s*\n([^\n]+)/), employe:sm[2] || '', adresse:champ(/Adresse : ([^\n]+)/), numero:champ(/Num[ée]ro : ([^\n]+)/),
     type:champ(/Type : ([^\n]+)/), h1, h2, heures:hTxt.replace(/\s*\n\s*/g,' · ').trim(), desc, mat, date:champ(/\nDate : (\d{4}-\d{2}-\d{2})/) || cvDay(new Date(+m.internalDate).toISOString()),
-    pdf:(fichiers.find(f=>/\.pdf$/i.test(f.nom))||{}).lien || '', photos:fichiers.filter(f=>!/\.pdf$/i.test(f.nom))}; }
+    pdf:(fichiers.find(f=>/\.pdf$/i.test(f.nom))||{}).lien || '', photos:fichiers.filter(f=>!/\.pdf$/i.test(f.nom)), mats}; }
+// v841 : lignes de matériel d'un AP (jumelées au catalogue dans l'éditeur) et AP à facturer (pour « Ajouter un AP »)
+let FAC_APS = [];
+const facLignesAp = a => (a.mats||[]).map(m=>({code:'', desc:m.desc, unite:'un', qte:m.qte, prix:'', fige:true, apMatch:true, apTxt:m.desc, apNo:a.numero}));
+const FAC_MOTS_VIDES = new Set(['de','du','la','le','les','des','et','en','a','au','pour','avec','sur','un','une','x']);
+const facMots = t => String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>1 && !FAC_MOTS_VIDES.has(w));
+function facTrouverProduit(txt, produits){
+  const m = facMots(txt); if(!m.length) return null;
+  const sc = produits.map(p=>{ const w = new Set(facMots(p.desc+' '+p.code+' '+(p.fab||''))); return {p, s:m.filter(x=>w.has(x)).length/m.length}; }).sort((a,b)=>b.s-a.s);
+  return sc[0] && sc[0].s>=0.75 && (!sc[1] || sc[0].s-sc[1].s>=0.15) ? sc[0].p : null; }
+function facApparier(lignes, C){
+  const out = []; let n = lignes.filter(l=>/^MAT-\d+$/.test(l.code)).length;
+  lignes.forEach(l=>{ if(!l.apMatch){ out.push(l); return; }
+    const p = facTrouverProduit(l.apTxt, C.produits||[]);
+    if(p){ const ex = out.find(y=>y.code===p.code);
+      if(ex){ ex.qte = String((cvNum(ex.qte)||0)+(cvNum(l.qte)||0)); return; }
+      const v = C.prixDe(p.code, p.unite); out.push({...l, code:p.code, desc:p.desc, unite:p.unite||'un', prix:v!=null ? String(v) : '', apMatch:false, fige:true}); }
+    else { n++; out.push({...l, code:'MAT-'+n, apMatch:false, aConfirmer:true, fige:true}); } });
+  return out; }
 function FacturationView({cfg, contacts, toast}){
   const D = useDocumentsCrm(cfg);
   const [aps,setAps]=useState(null), [err,setErr]=useState(''), [jours,setJours]=useState(60), [tick,setTick]=useState(0);
@@ -22536,14 +22607,14 @@ function FacturationView({cfg, contacts, toast}){
       catch(e){ if(ok){ setErr('Gmail : '+apiErrMsg(e)); setAps([]); } } })();
     return ()=>{ ok = false; }; },[jours, tick]);
   const facs = D.docs.filter(x=>x.type==='Facture').map(x=>{ let dd = {}; try{ dd = JSON.parse(x.donnees||'{}'); }catch(e){} return {...x, dd, st:(dd.fac||{}).statut || 'Brouillon'}; });
-  const apFaits = {}; facs.forEach(f=>{ if(f.dd.ap && f.st!=='Annulée') apFaits[f.dd.ap] = f; });
-  const apAFaire = (aps||[]).filter(a=>!apFaits[a.numero]);
+  const apFaits = {}; facs.forEach(f=>{ if(f.st!=='Annulée') [f.dd.ap, ...(f.dd.aps||[])].filter(Boolean).forEach(n=>{ apFaits[n] = f; }); });
+  const apAFaire = (aps||[]).filter(a=>!apFaits[a.numero]); FAC_APS = apAFaire;
   const facturer = a => { const e = (a.job.match(/\bE-\d{4}\b/) || [])[0], src = e ? D.docs.find(x=>x.numero===e) : null; let s = {};
     if(src){ try{ s = JSON.parse(src.donnees||'{}'); }catch(z){} }
     const nomJob = (a.job.match(/^([A-Za-zÀ-ÿ'’\- ]+?)\s+\d/) || [])[1] || '';
     DOC_OUVRIR = null;
     DOC_PREFILL = {type:'Facture', nom:s.nom || (nomJob ? nomJob.toLowerCase().replace(/(^|[\s\-])\S/g, c=>c.toUpperCase()) : ''), adresse:a.adresse || s.adresse || '', tel:s.tel || '', courriel:s.courriel || '',
-      titre:a.job, travaux:a.desc, jours:[{date:a.date, sa01:a.h1 ? String(a.h1) : '', sa02:a.h2 ? String(a.h2) : ''}], ap:a.numero, apPdf:a.pdf, employe:a.employe || '', transaction:'Appel de service',
+      titre:a.job, travaux:a.desc, jours:[{date:a.date, sa01:a.h1 ? String(a.h1) : '', sa02:a.h2 ? String(a.h2) : ''}], ap:a.numero, apPdf:a.pdf, aps:[a.numero], lignes:facLignesAp(a), employe:a.employe || '', transaction:'Appel de service',
       conditions:'Payable sur réception', compteRev:'4000', fac:facHist(null, 'Brouillon', 'à partir de l\'AP '+a.numero)};
     setEdit({key:Date.now(), ap:a}); window.scrollTo(0,0); };
   const ouvrir = f => { DOC_OUVRIR = f; DOC_PREFILL = null; setEdit({key:Date.now(), ap:(aps||[]).find(a=>a.numero===f.dd.ap) || null}); window.scrollTo(0,0); };
