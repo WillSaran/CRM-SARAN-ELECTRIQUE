@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v834';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v835';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -4052,7 +4052,7 @@ function RechercheResultats({cfg, refreshKey, q, sel, setSel, choisir, itemsRef}
       const nom = (c.code!=='PART' ? c.code+' ' : '')+j.name, f = {jobIds:[j.id], nom, ouvrir:c.code+j.id};
       const nums = j.events.flatMap(e=>[e.as, e.ot, e.fac]).concat(j.factures||[]).filter(Boolean).join(' ');
       if(ok(nom, c.name, j.address, j.po, (j.anciensNoms||[]).join(' '), nums)) proj.push({ic:'📋', t:nom, s:[j.address, j.po, j.last ? cvFmtDay(j.last)+' '+j.last.slice(0,4) : ''].filter(Boolean).join(' · '), cible:'projets', f, jobCle:c.code+j.id, tri:j.last||''});
-      j.events.forEach(e=>{ if(ok(e.title, e.location)) ag.push({ic:'📅', t:e.title, s:cvFmtDay(e.day)+' '+String(e.day).slice(0,4), cible:'projets', f, tri:e.day, futur:e.day>=aujS}); });
+      j.events.forEach(e=>{ if(ok(e.title, e.location)) ag.push({ic:'📅', t:e.title, s:cvFmtDay(e.day)+' '+String(e.day).slice(0,4), ouvrir:()=>{ AGENDA_OUVRIR = {id:e.id, start:e.start||e.day}; aller('agenda'); setTimeout(()=>window.dispatchEvent(new Event('crm-agenda-ouvrir')), 50); }, tri:e.day, futur:e.day>=aujS}); });
     }));
     proj.sort((a,b)=>b.tri.localeCompare(a.tri));
     ag.sort((a,b)=>(b.futur-a.futur) || (a.futur ? a.tri.localeCompare(b.tri) : b.tri.localeCompare(a.tri)));
@@ -7684,6 +7684,12 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
     }, 400);
     return ()=>{ ok = false; clearTimeout(t); }; },[rech, cfg.calendarIds, reloadKey]);
   const allerA = e => { setRech(''); setRechRes(null); setViewMode('semaine'); setAnchor(new Date(String(e.start).length<=10 ? e.start+'T12:00:00' : e.start)); setEditEvent(e); };
+  const [ticOuvrir,setTicOuvrir]=useState(0);
+  useEffect(()=>{ const o = AGENDA_OUVRIR; if(!o || onChoisir) return;   /* v835 : venu de la recherche globale */
+    if(!o.vu){ o.vu = true; choisirOnglet('agenda'); setViewMode('semaine'); setAnchor(new Date(String(o.start).length<=10 ? o.start+'T12:00:00' : o.start)); }
+    const ev = events.find(x=>x.id===o.id) || events.find(x=>String(x.id).split('_')[0]===String(o.id).split('_')[0] && String(x.start).slice(0,10)===String(o.start).slice(0,10));
+    if(ev){ AGENDA_OUVRIR = null; setEditEvent(ev); } },[events, ticOuvrir]);
+  useEffect(()=>{ const f = ()=>setTicOuvrir(t=>t+1); window.addEventListener('crm-agenda-ouvrir', f); return ()=>window.removeEventListener('crm-agenda-ouvrir', f); },[]);
   // v342 : en glissant un événement, rester sur ← ou → change de semaine / de mois (pour le déposer plus loin)
   const flecheRef = useRef(null);
   const survolFleche = (ev, sens) => {
@@ -17045,6 +17051,7 @@ const BC_ENTETE = ['Numéro','Date','Fournisseur','Courriel','Référence','Job'
 const BC_COURRIELS = {Dubo:'stjean@dubo.qc.ca'};
 // Venu du Tableau de bord (📦 Commander sur un passage) : {id, day, title} — CommandesView ouvre le bon déjà rempli.
 let BC_PREFILL = null;
+let AGENDA_OUVRIR = null;   // v835 : recherche globale → l'agenda s'ouvre sur cet événement {id, start}
 // Référence = le titre de l'événement, sans les initiales de l'équipe (ex. « CRS FINITION CURPAS P03056 MC » → « CRS FINITION CURPAS P03056 »)
 function bcRefTitre(e){ return String(e.title||'').split(/\s+/).filter(t=>!(CREW_INITIALS[t] && t===t.toUpperCase())).join(' ').trim().toUpperCase(); }
 function bcCourriel(f){ try{ const m = JSON.parse(localStorage.getItem('bc_courriels')||'{}'); return m[f] || BC_COURRIELS[f] || ''; }catch(e){ return BC_COURRIELS[f]||''; } }
