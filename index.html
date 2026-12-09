@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v836';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v837';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -650,7 +650,7 @@ async function listCalendarEventsRange(calendarIds, timeMinISO, timeMaxISO, q){ 
             start:(e.start&&(e.start.dateTime||e.start.date))||'',
             end:(e.end&&(e.end.dateTime||e.end.date))||'',
             allDay:!(e.start&&e.start.dateTime), location:e.location||'', description:e.description||'',
-            colorId:e.colorId||'', calColor:calCouleurs[calId.trim()]||'', calendarId:calId.trim(), attachments:e.attachments||[], htmlLink:e.htmlLink||'', created:e.created||'', relance:((e.extendedProperties||{}).private||{}).relanceLe||''   // v437 : date de création (âge des jobs en attente)
+            colorId:e.colorId||'', calColor:calCouleurs[calId.trim()]||'', calendarId:calId.trim(), attachments:e.attachments||[], htmlLink:e.htmlLink||'', created:e.created||'', relance:((e.extendedProperties||{}).private||{}).relanceLe||'', descOk:((e.extendedProperties||{}).private||{}).descVerif||''   // v437 : date de création (âge des jobs en attente)
           });
         });
         pageToken = resp.result.nextPageToken;
@@ -4643,6 +4643,12 @@ function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate})
   const choisir = k => { setQuelle(k); try{ localStorage.setItem('dash_semconf', k); }catch(e){} };
   const [ecrire,setEcrire]=useState(null), [relances,setRelances]=useState({}), [rien,setRien]=useState({}), [menu,setMenu]=useState(null), [ouvert,setOuvert]=useState(true);
   const [menuR,setMenuR]=useState(null);   /* v836 : ✉️ — pas besoin / écrire / revoir l'événement */
+  const [menuD,setMenuD]=useState(null), [descs,setDescs]=useState({});   /* v837 : 📝 description vérifiée */
+  const descVal = x => descs[x.e.id]!==undefined ? descs[x.e.id] : x.e.descOk, okDesc = x => !!descVal(x);
+  const descNoter = async (x, val) => { setMenuD(null);
+    try{ await window.gapi.client.calendar.events.patch({calendarId:x.e.calId, eventId:x.e.id, resource:{extendedProperties:{private:{descVerif:val}}}});
+      setDescs(r=>({...r, [x.e.id]: val || false})); toast && toast(val ? '✓ Description vérifiée' : 'Description remise « à vérifier »'); }
+    catch(e){ toast && toast('Erreur : '+apiErrMsg(e)); } };
   const relNoter = async (x, val) => { setMenuR(null);
     try{ await window.gapi.client.calendar.events.patch({calendarId:x.e.calId, eventId:x.e.id, resource:{extendedProperties:{private:{relanceLe:val}}}});
       setRelances(r=>({...r, [x.e.id]: val || false})); toast && toast(val==='pas besoin' ? '✓ Noté : pas besoin de relancer' : 'Remis « à relancer »'); }
@@ -4653,7 +4659,8 @@ function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate})
   const relVal = x => relances[x.e.id]!==undefined ? relances[x.e.id] : x.e.relance;
   const okRel = x => !!relVal(x);
   const etatCmd = x => { if(rien[x.e.id]) return 'Rien à commander'; try{ const c = cvCmd(cmds, x.j, x.e); return c.fait ? c.statut : ''; }catch(e){ return ''; } };
-  const D = jours.map(d=>{ const ds = localDateStr(d), L = passages(ds); return {d, ds, L, ok:L.every(x=>okRel(x) && etatCmd(x))}; });
+  const D = jours.map(d=>{ const ds = localDateStr(d), L = passages(ds); return {d, ds, L, ok:L.every(x=>okDesc(x) && okRel(x) && etatCmd(x))}; });
+  const manqueD = D.reduce((t,x)=>t+x.L.filter(y=>!okDesc(y)).length,0);
   const total = D.reduce((t,x)=>t+x.L.length,0), manque = D.reduce((t,x)=>t+x.L.filter(y=>!okRel(y)).length,0), manqueC = D.reduce((t,x)=>t+x.L.filter(y=>!etatCmd(y)).length,0);
   const confirmee = total>0 && D.every(x=>x.ok);
   const noterRien = async (x, statut) => { setMenu(null);
@@ -4667,7 +4674,7 @@ function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate})
   return <div className="card" style={{marginBottom:12,borderLeft:'4px solid '+(confirmee ? 'var(--success)' : 'var(--warning)')}}>
     <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
       <b style={{fontSize:15,cursor:'pointer'}} onClick={()=>setOuvert(!ouvert)}>{confirmee ? '✅ Semaine confirmée' : '🗓️ Semaine à confirmer'}</b>
-      <span className="muted" style={{fontSize:12.5}}>du {lundi.toLocaleDateString('fr-CA',{day:'numeric',month:'long'})} · {total ? (manque ? manque+' relance'+(manque>1?'s':'')+' à faire' : 'relances ✓')+' · '+(manqueC ? manqueC+' commande'+(manqueC>1?'s':'')+' à régler' : 'commandes ✓') : 'rien de prévu'}</span>
+      <span className="muted" style={{fontSize:12.5}}>du {lundi.toLocaleDateString('fr-CA',{day:'numeric',month:'long'})} · {total ? (manqueD ? manqueD+' description'+(manqueD>1?'s':'')+' à vérifier · ' : '')+(manque ? manque+' relance'+(manque>1?'s':'')+' à faire' : 'relances ✓')+' · '+(manqueC ? manqueC+' commande'+(manqueC>1?'s':'')+' à régler' : 'commandes ✓') : 'rien de prévu'}</span>
       <span style={{marginLeft:'auto',display:'flex',gap:4}}>{[['cette','Cette semaine'],['proch','Semaine prochaine']].map(([k,l])=><button key={k} className={'btn btn-sm'+(quelle===k ? ' btn-p' : '')} onClick={()=>choisir(k)}>{l}</button>)}
         <button className="btn btn-sm" onClick={()=>setOuvert(!ouvert)}>{ouvert ? '▲' : '▼'}</button></span></div>
     {ouvert && <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(190px, 1fr))',gap:8,marginTop:10}}>
@@ -4676,20 +4683,24 @@ function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate})
         {!J.L.length ? <div className="muted" style={{fontSize:12}}>Rien de prévu</div> : J.L.map(x=>{ const r = okRel(x), c = etatCmd(x);
           return <div key={x.e.id+x.e.day} style={{display:'flex',gap:6,alignItems:'center',padding:'4px 0',borderTop:'1px solid var(--border)',fontSize:12.5}}>
             <span onClick={()=>setEcrire({...x, mode:'voir'})} style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',cursor:'pointer',textDecoration:'underline dotted'}} title={'Ouvrir l\'événement (description, corrections) — '+x.e.title}><b style={{color:'var(--accent)'}}>{x.c.code!=='PART' ? x.c.code+' ' : ''}</b>{x.j.name}</span>
-            <span style={{position:'relative'}}>{pastille(r, '✉️', r ? (relVal(x)==='pas besoin' ? 'Pas besoin de relancer' : 'Client relancé'+(/^\d{4}-/.test(String(relVal(x))) ? ' le '+cvFmtDay(relVal(x)) : '')) : 'Relance : pas besoin, revoir l\'événement, ou écrire au client', ev=>{ ev.stopPropagation(); setMenu(null); setMenuR(m=>m===x.e.id ? null : x.e.id); })}
+            <span style={{position:'relative'}}>{pastille(okDesc(x), '📝', okDesc(x) ? 'Description vérifiée'+(/^\d{4}-/.test(String(descVal(x))) ? ' le '+cvFmtDay(descVal(x)) : '') : 'Description de l\'événement : la revoir et la cocher', ev=>{ ev.stopPropagation(); setMenu(null); setMenuR(null); setMenuD(m=>m===x.e.id ? null : x.e.id); })}
+              {menuD===x.e.id && <MenuChoix onFermer={()=>setMenuD(null)} titre={okDesc(x) ? '✓ Description vérifiée' : ''} items={[
+                ['📝 Ouvrir l\'événement (corriger la description)', ()=>{ setMenuD(null); setEcrire({...x, mode:'voir', verif:true}); }],
+                !okDesc(x) && ['✓ Description à jour', ()=>descNoter(x, new Date().toISOString().slice(0,10))],
+                okDesc(x) && ['↩ Remettre « à vérifier »', ()=>descNoter(x, '')]].filter(Boolean)}/>}</span>
+            <span style={{position:'relative'}}>{pastille(r, '✉️', r ? (relVal(x)==='pas besoin' ? 'Pas besoin de relancer' : 'Client relancé'+(/^\d{4}-/.test(String(relVal(x))) ? ' le '+cvFmtDay(relVal(x)) : '')) : 'Relance : pas besoin, ou écrire au client', ev=>{ ev.stopPropagation(); setMenu(null); setMenuD(null); setMenuR(m=>m===x.e.id ? null : x.e.id); })}
               {menuR===x.e.id && <MenuChoix onFermer={()=>setMenuR(null)} titre={r ? (relVal(x)==='pas besoin' ? '✓ Pas besoin de relancer' : '✓ Client relancé') : ''} items={[
                 relVal(x)!=='pas besoin' && ['✓ Pas besoin de relancer', ()=>relNoter(x, 'pas besoin')],
-                ['📝 Revoir l\'événement, puis écrire', ()=>{ setMenuR(null); setEcrire({...x, mode:'voir'}); }],
                 ['✉️ Écrire au client tout de suite', ()=>{ setMenuR(null); setEcrire(x); }],
                 r && ['↩ Remettre « à relancer »', ()=>relNoter(x, '')]].filter(Boolean)}/>}</span>
-            <span style={{position:'relative'}}>{pastille(!!c, '🛒', c==='Rien à commander' ? 'Pas besoin de commande' : c ? 'Commande envoyée' : 'Commande : pas besoin, ou faire le bon', ev=>{ ev.stopPropagation(); setMenuR(null); setMenu(m=>m===x.e.id ? null : x.e.id); })}
+            <span style={{position:'relative'}}>{pastille(!!c, '🛒', c==='Rien à commander' ? 'Pas besoin de commande' : c ? 'Commande envoyée' : 'Commande : pas besoin, ou faire le bon', ev=>{ ev.stopPropagation(); setMenuR(null); setMenuD(null); setMenu(m=>m===x.e.id ? null : x.e.id); })}
               {menu===x.e.id && <CmdChoix fait={!!c} statut={c} onFermer={()=>setMenu(null)} onRien={()=>noterRien(x, 'Rien à commander')} onAnnuler={()=>noterRien(x, 'À placer')}
                 onBon={()=>{ setMenu(null); BC_PREFILL = {id:x.e.id, day:x.e.day, title:x.e.title}; onNavigate && onNavigate('commandes'); }}/>}</span>
           </div>; })}
       </div>)}
     </div>}
     {ecrire && <EditEventModal cfg={cfg} event={{...ecrire.e, calendarId:ecrire.e.calId, description:ecrire.e.desc, ...(ecrire.mode==='voir' ? {} : {__action:'ecrire'})}} job={ecrire} toast={toast}
-      onClose={()=>setEcrire(null)} onSaved={()=>{}} onRelance={()=>{ const id = ecrire.e.id; setRelances(r=>({...r, [id]:new Date().toISOString().slice(0,10)})); }}/>}
+      onClose={()=>setEcrire(null)} onSaved={()=>{ if(ecrire.verif) descNoter(ecrire, new Date().toISOString().slice(0,10)); }} onRelance={()=>{ const id = ecrire.e.id; setRelances(r=>({...r, [id]:new Date().toISOString().slice(0,10)})); }}/>}
   </div>;
 }
 function TableauDeBordProjets({cfg, data, toast, refreshKey, onNavigate}){
@@ -18892,7 +18903,7 @@ function cvParseEvent(e){
     code, phase: phase || (code?'SERV':''), servType, po, name, key: cvNorm(name), crew:[...crew],
     as: cvSuivi(e.description,'Appel de service'), ot: cvSuivi(e.description,'Ordre de travail'), fac: cvSuivi(e.description,'Facture'),
     client: (e.calendarId===CREW_CAL || e.calendarId===EN_ATTENTE_CAL) ? cvClientDescription(e.description, title) : null,   // v206 ; v248 : En Attente aussi
-    attente: e.calendarId===EN_ATTENTE_CAL, labelId: e.labelId||'', id: e.id||'', calId: e.calendarId||'', day: cvDay(e.start), start: e.start||'', end: e.end||'', allDay: !!e.allDay, location: e.location||'', title, attachments: e.attachments||[], desc: e.description||'', relance: e.relance||'', lien: e.htmlLink||'', colorId: e.colorId||'', calColor: e.calColor||'', couleurId: couleurIdEvenement(e)
+    attente: e.calendarId===EN_ATTENTE_CAL, labelId: e.labelId||'', id: e.id||'', calId: e.calendarId||'', day: cvDay(e.start), start: e.start||'', end: e.end||'', allDay: !!e.allDay, location: e.location||'', title, attachments: e.attachments||[], desc: e.description||'', relance: e.relance||'', descOk: e.descOk||'', lien: e.htmlLink||'', colorId: e.colorId||'', calColor: e.calColor||'', couleurId: couleurIdEvenement(e)
   };
 }
 
