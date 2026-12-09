@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v842';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v843';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -17138,6 +17138,10 @@ const BC_COURRIELS = {Dubo:'stjean@dubo.qc.ca'};
 let BC_PREFILL = null;
 let AGENDA_OUVRIR = null;   // v835 : recherche globale → l'agenda s'ouvre sur cet événement {id, start}
 // Référence = le titre de l'événement, sans les initiales de l'équipe (ex. « CRS FINITION CURPAS P03056 MC » → « CRS FINITION CURPAS P03056 »)
+// v843 : description courte dans le courriel au fournisseur (le type de produit, sans le roman)
+function bcDescCourte(d){ let t = String(d||'').replace(/\s+/g,' ').trim(); if(t.length<=38) return t;
+  t = t.split(/\s[-–|/]\s|[,;(]/)[0].trim(); if(t.length<=42) return t;
+  const m = t.slice(0,42).replace(/\s+\S*$/,''); return m || t.slice(0,42); }
 function bcRefTitre(e){ return String(e.title||'').split(/\s+/).filter(t=>!(CREW_INITIALS[t] && t===t.toUpperCase())).join(' ').trim().toUpperCase(); }
 function bcCourriel(f){ try{ const m = JSON.parse(localStorage.getItem('bc_courriels')||'{}'); return m[f] || BC_COURRIELS[f] || ''; }catch(e){ return BC_COURRIELS[f]||''; } }
 function bcRetenirCourriel(f, c){ try{ const m = JSON.parse(localStorage.getItem('bc_courriels')||'{}'); m[f]=c; localStorage.setItem('bc_courriels', JSON.stringify(m)); }catch(e){} }
@@ -18047,7 +18051,9 @@ function CommandesView({cfg, toast, refreshKey}){
   const aVenir = useMemo(()=>Object.values(clients).flatMap(c=>c.jobs.flatMap(j=>j.events.filter(e=>!e.attente && e.day>=today && e.day<=fin).map(e=>({c, j, e, cmd:cvCmd(commandes, j, e)}))))
     .filter((x,i,L)=>!L.slice(0,i).some(y=>y.j===x.j && (y.e.phase||'')===(x.e.phase||'') && Math.abs(new Date(y.e.day)-new Date(x.e.day))<=3*864e5))
     .sort((a,b)=>a.e.day.localeCompare(b.e.day)),[clients, commandes, today, fin]);
-  const refDe = x => bcRefTitre(x.e) || [x.c.code!=='PART'?x.c.code:'', x.e.phase||'', x.j.name, x.j.po||''].filter(Boolean).join(' ').toUpperCase();
+  const refDe = x => { const po = String(x.j.po||'').trim(), ph = String(x.e.phase||'').trim();   /* v843 : la référence = le PO du projet + l'étape */
+    if(po) return 'PO '+po.toUpperCase()+' — '+(ph ? ph.charAt(0).toUpperCase()+ph.slice(1).toLowerCase() : 'Service');
+    return bcRefTitre(x.e) || [x.c.code!=='PART'?x.c.code:'', x.e.phase||'', x.j.name, x.j.po||''].filter(Boolean).join(' ').toUpperCase(); };
   const patchPassage = (x, b) => ({ref:refDe(x), job:(x.c.code!=='PART'?x.c.code+' ':'')+x.j.name, passage:x, passageId:x.e.id, employe:(x.e.crew||[])[0]||b.employe, pour:x.e.day>today ? cvDay(new Date(new Date(x.e.day+'T12:00:00').getTime()-864e5).toISOString()) : today});
   // v739 : « Commander » (agenda, À commander) crée un nouveau bon en attente ; dans un bon ouvert, on change seulement son passage
   const choisirPassage = (x, nouveau) => { if(nouveau || !bcRef.current.id){ nouveauBon(patchPassage(x, bcVide())); return; } choisirOngletC('bon'); setBc(b=>({...b, ...patchPassage(x, b)})); window.scrollTo(0,0); };
@@ -18162,7 +18168,7 @@ function CommandesView({cfg, toast, refreshKey}){
   const libresF = f => f===bc.fournisseur ? bc.libre.split('\n').map(s=>s.trim()).filter(Boolean) : [];
   const fournsBon = BC_FOURNS.filter(f=>lignesF(f).length || libresF(f).length);
   const courrielF = f => f===bc.fournisseur ? bc.courriel : courrielDe(f);
-  const ligneTexte = (l, f) => { if(l.libre) return '- '+l.qte+' × '+l.desc; const cf = codeFourn(l.code, f, l.format); return '- '+bcQteTexte(l)+' '+l.code+(cf && codeNorm(cf)!==codeNorm(l.code)?' ('+cf+')':'')+' — '+l.desc; };
+  const ligneTexte = (l, f) => { if(l.libre) return '- '+l.qte+' × '+l.desc; const cf = codeFourn(l.code, f, l.format); return '- '+bcQteTexte(l)+' '+l.code+(cf && codeNorm(cf)!==codeNorm(l.code)?' ('+cf+')':'')+(l.desc ? ' — '+bcDescCourte(l.desc) : ''); };
   const texteArticles = f => { const g = parSection(lignesF(f));
     return [...g.flatMap(([sec, ls])=>ls.map(l=>ligneTexte(l, f))), ...libresF(f).map(s=>'- '+s)].join('\n'); };   /* v830 : plus de titres de section (Hors catalogue, Conduits…) dans le courriel au fournisseur */
   // v274 : un bon (un courriel) par fournisseur ; ce qui est envoyé sort du bon, le reste attend son envoi
@@ -18177,9 +18183,8 @@ function CommandesView({cfg, toast, refreshKey}){
       const numero = 'BC-'+String((B.bons.length||0)+1+(bc.envoyes||[]).filter(e=>!B.bons.some(b=>b.numero===e.numero)).length).padStart(4,'0');
       const pourTxt = new Date(bc.pour+'T12:00:00').toLocaleDateString('fr-CA',{weekday:'long',day:'numeric',month:'long'});
       const sujet = 'Commande '+numero+' — '+bc.ref+' — Saran Électrique';
-      const corps = 'Bonjour,\n\nVoici une commande pour Saran Électrique inc.\n\nRéférence : '+bc.ref+'\n'+
-        (bc.mode==='À aller chercher' ? 'À aller chercher le '+pourTxt+(bc.employe?' par '+bc.employe:'') : 'Livraison souhaitée le '+pourTxt)+'\n\n'+articles+
-        (bc.note ? '\n\nNote : '+bc.note : '')+'\n\nMerci de nous confirmer.\n\nWilliam Saran, Président\nSaran Électrique inc.\n(438) 490-3412\ninfo@saranelectrique.com';
+      const corps = 'Bonjour,\n\nRéf. : '+bc.ref+'\n'+(bc.mode==='À aller chercher' ? 'Ramassage : '+pourTxt+(bc.employe?' ('+bc.employe+')':'') : 'Livraison : '+pourTxt)+'\n\n'+articles+
+        (bc.note ? '\n\nNote : '+bc.note : '')+'\n\nMerci !\nWilliam Saran — Saran Électrique\n(438) 490-3412';   /* v843 : courriel court */
       const rC = await courrielCrm({titre:'✉️ Commande '+numero+' — '+f, to:courriel, sujet, corps});   // v650 : envoyée du CRM ; annulée = rien n'est inscrit
       if(!rC){ setOccupe(false); return; }
       const x = bc.passage;
