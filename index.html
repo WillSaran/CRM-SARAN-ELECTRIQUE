@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v833';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v834';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -4637,10 +4637,54 @@ function TableauDeBordView(props){
     <div style={{display:'flex',gap:6,marginBottom:10}}>{[['projet','🏗️ Gestion de projet'],['finance','💵 Gestion finance']].map(([k,l])=><button key={k} className={'btn btn-sm'+(ong===k?' btn-p':'')} onClick={()=>choisir(k)}>{l}</button>)}</div>
     {ong==='finance' ? <VerrouCompta cfg={props.cfg}><Finances cfg={props.cfg} refreshKey={props.refreshKey}/></VerrouCompta> : <TableauDeBordProjets {...props}/>}
   </div>; }
+// v834 : Tableau de bord — semaine à confirmer : chaque passage relancé (✉️) et commande réglée (🛒) ; 5 jours confirmés = semaine confirmée
+function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate}){
+  const [quelle,setQuelle]=useState(()=>{ try{ return localStorage.getItem('dash_semconf')||'proch'; }catch(e){ return 'proch'; } });
+  const choisir = k => { setQuelle(k); try{ localStorage.setItem('dash_semconf', k); }catch(e){} };
+  const [ecrire,setEcrire]=useState(null), [relances,setRelances]=useState({}), [rien,setRien]=useState({}), [menu,setMenu]=useState(null), [ouvert,setOuvert]=useState(true);
+  const lundi = (()=>{ const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7)+(quelle==='proch' ? 7 : 0)); return d; })();
+  const jours = [0,1,2,3,4].map(k=>{ const d = new Date(lundi); d.setDate(d.getDate()+k); return d; });
+  const passages = ds => tous.flatMap(x=>x.j.events.filter(e=>!e.attente && e.day===ds).map(e=>({...x, e}))).sort((a,b)=>String(a.e.start).localeCompare(String(b.e.start)));
+  const okRel = x => !!(x.e.relance || relances[x.e.id]);
+  const etatCmd = x => { if(rien[x.e.id]) return 'Rien à commander'; try{ const c = cvCmd(cmds, x.j, x.e); return c.fait ? c.statut : ''; }catch(e){ return ''; } };
+  const D = jours.map(d=>{ const ds = localDateStr(d), L = passages(ds); return {d, ds, L, ok:L.every(x=>okRel(x) && etatCmd(x))}; });
+  const total = D.reduce((t,x)=>t+x.L.length,0), manque = D.reduce((t,x)=>t+x.L.filter(y=>!okRel(y)).length,0), manqueC = D.reduce((t,x)=>t+x.L.filter(y=>!etatCmd(y)).length,0);
+  const confirmee = total>0 && D.every(x=>x.ok);
+  const noterRien = async (x, statut) => { setMenu(null);
+    try{ await enregistrerCmd(cvCmd(cmds, x.j, x.e).cle, {day:x.e.day, job:cvJobCle(x.c, x.j)+(x.e.phase?' '+x.e.phase:''), ot:'', eventId:x.e.id, calId:x.e.calId, ...cvClientInfo(x.j)}, statut);
+      setRien(r=>({...r, [x.e.id]: statut==='Rien à commander'})); toast && toast(statut==='Rien à commander' ? '✓ Pas besoin de commande' : 'Remis « à commander »'); }
+    catch(e){ toast && toast('Erreur : '+apiErrMsg(e)); } };
+  const fmt = d => d.toLocaleDateString('fr-CA',{weekday:'long', day:'numeric', month:'short'});
+  const pastille = (ok, ic, titre, onClick) => <button type="button" title={titre} onClick={onClick}
+    style={{position:'relative',border:'1px solid '+(ok ? 'var(--success)' : 'var(--danger, #c33)'),background:ok ? 'rgba(46,158,91,.12)' : 'rgba(220,60,60,.10)',borderRadius:6,padding:'1px 6px',cursor:'pointer',fontSize:13,lineHeight:'18px'}}>
+    <span style={{opacity:ok ? .5 : 1}}>{ic}</span>{ok && <span style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#1e8e3e',fontWeight:900,textShadow:'0 0 2px #fff'}}>✓</span>}</button>;
+  return <div className="card" style={{marginBottom:12,borderLeft:'4px solid '+(confirmee ? 'var(--success)' : 'var(--warning)')}}>
+    <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+      <b style={{fontSize:15,cursor:'pointer'}} onClick={()=>setOuvert(!ouvert)}>{confirmee ? '✅ Semaine confirmée' : '🗓️ Semaine à confirmer'}</b>
+      <span className="muted" style={{fontSize:12.5}}>du {lundi.toLocaleDateString('fr-CA',{day:'numeric',month:'long'})} · {total ? (manque ? manque+' relance'+(manque>1?'s':'')+' à faire' : 'relances ✓')+' · '+(manqueC ? manqueC+' commande'+(manqueC>1?'s':'')+' à régler' : 'commandes ✓') : 'rien de prévu'}</span>
+      <span style={{marginLeft:'auto',display:'flex',gap:4}}>{[['cette','Cette semaine'],['proch','Semaine prochaine']].map(([k,l])=><button key={k} className={'btn btn-sm'+(quelle===k ? ' btn-p' : '')} onClick={()=>choisir(k)}>{l}</button>)}
+        <button className="btn btn-sm" onClick={()=>setOuvert(!ouvert)}>{ouvert ? '▲' : '▼'}</button></span></div>
+    {ouvert && <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(190px, 1fr))',gap:8,marginTop:10}}>
+      {D.map(J=><div key={J.ds} style={{border:'1px solid '+(J.L.length && J.ok ? 'var(--success)' : 'var(--border)'),borderRadius:8,padding:8,background:J.L.length && J.ok ? 'rgba(46,158,91,.06)' : undefined}}>
+        <div style={{fontWeight:800,fontSize:13,textTransform:'capitalize',marginBottom:4,display:'flex',justifyContent:'space-between',gap:6}}><span>{fmt(J.d)}</span>{J.L.length>0 && (J.ok ? <span style={{color:'var(--success)'}}>✓ confirmée</span> : <span style={{color:'var(--warning)',fontWeight:700,fontSize:11.5}}>à confirmer</span>)}</div>
+        {!J.L.length ? <div className="muted" style={{fontSize:12}}>Rien de prévu</div> : J.L.map(x=>{ const r = okRel(x), c = etatCmd(x);
+          return <div key={x.e.id+x.e.day} style={{display:'flex',gap:6,alignItems:'center',padding:'4px 0',borderTop:'1px solid var(--border)',fontSize:12.5}}>
+            <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={x.e.title}><b style={{color:'var(--accent)'}}>{x.c.code!=='PART' ? x.c.code+' ' : ''}</b>{x.j.name}</span>
+            {pastille(r, '✉️', r ? 'Client relancé'+(x.e.relance ? ' le '+cvFmtDay(x.e.relance) : '') : 'Relancer / confirmer au client', ()=>setEcrire(x))}
+            <span style={{position:'relative'}}>{pastille(!!c, '🛒', c==='Rien à commander' ? 'Pas besoin de commande' : c ? 'Commande envoyée' : 'Commande : pas besoin, ou faire le bon', ev=>{ ev.stopPropagation(); setMenu(m=>m===x.e.id ? null : x.e.id); })}
+              {menu===x.e.id && <CmdChoix fait={!!c} statut={c} onFermer={()=>setMenu(null)} onRien={()=>noterRien(x, 'Rien à commander')} onAnnuler={()=>noterRien(x, 'À placer')}
+                onBon={()=>{ setMenu(null); BC_PREFILL = {id:x.e.id, day:x.e.day, title:x.e.title}; onNavigate && onNavigate('commandes'); }}/>}</span>
+          </div>; })}
+      </div>)}
+    </div>}
+    {ecrire && <EditEventModal cfg={cfg} event={{...ecrire.e, calendarId:ecrire.e.calId, description:ecrire.e.desc, __action:'ecrire'}} job={ecrire} toast={toast}
+      onClose={()=>setEcrire(null)} onSaved={()=>setRelances(r=>({...r, [ecrire.e.id]:true}))}/>}
+  </div>;
+}
 function TableauDeBordProjets({cfg, data, toast, refreshKey, onNavigate}){
   const [, setTicAttitre] = useState(0);
   const {loading, err, events, registry, factures, appels, courriels, achats, archives, lent} = useClientsData(cfg, refreshKey+'|d');
-  const [commandes] = useCommandes(cfg);
+  const [commandes, enregistrerCmd] = useCommandes(cfg);
   const BLd = useBlocages(cfg);   // v366 : alerte des blocages ouverts (CRM + PunchPro)
   const [manuels] = useEtapesManuelles(cfg);
   const [adresses, deciderAdresse, nbSansAdresse] = useAdresses(cfg);
@@ -4728,6 +4772,7 @@ function TableauDeBordProjets({cfg, data, toast, refreshKey, onNavigate}){
       {cfg.memoireMajUrl && <button className="btn btn-sm" title="Va chercher les nouveaux PO, factures, courriels et achats (prêt dans environ 15 min)" onClick={()=>window.open(cfg.memoireMajUrl,'_blank')}>⟳ Mettre à jour La mémoire</button>}</span>
     </div>
     <div className="muted" style={{fontSize:13,marginBottom:14}}><span style={{textTransform:'capitalize'}}>{new Date().toLocaleDateString('fr-CA',{weekday:'long'})}</span> {new Date().toLocaleDateString('fr-CA',{day:'numeric',month:'long'})} — ce qui demande ton attention. Clique un bloc pour aller à sa section.</div>
+    <SemaineAConfirmer cfg={cfg} tous={tous} cmds={cmds} enregistrerCmd={enregistrerCmd} toast={toast} onNavigate={onNavigate}/>
     {lent && lent.length>0 && <div className="card" style={{marginBottom:12,fontSize:13,borderColor:'var(--warning)'}}>⚠️ Trop long à lire : {lent.join(', ')}. Certains chiffres sont incomplets — essaie « Refresh ».</div>}
 
     {(()=>{
@@ -7473,15 +7518,28 @@ function AgendaView({cfg, data, toast, isDesktop, refreshKey, onChoisir}){   // 
     attitrerCouleur(e.calendarId, e.id, k, e.labelId).then(()=>{ toast('Attitrée à '+equipeNom(k)+'.','ok'); setReloadKey(n=>n+1); }).catch(err=>{ toast('Couleur : '+apiErrMsg(err),'err'); setReloadKey(n=>n+1); }); };
   // v824 : coin en haut à droite de chaque événement (jour, semaine, mois) — 📎 pièces jointes, ✉️ écrire au client, 🛒 commander le stock
   const coche = <span style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#1e8e3e',fontWeight:900,fontSize:13,textShadow:'0 0 2px #fff, 0 0 2px #fff',pointerEvents:'none'}}>✓</span>;   /* v833 */
-  const cmdPlacee = ev => { if(String(ev.description||ev.desc||'').includes(CMD_TITRE)) return true; const x = ev && ev.id ? (jobParEv[ev.id] || null) : null; if(!x || !x.e) return false;
-    try{ const c = cvCmd(commandes, x.j, x.e); return !!c && c.statut==='Placée'; }catch(er){ return false; } };
+  const cmdEtat = ev => { const x = ev && ev.id ? (jobParEv[ev.id] || null) : null; let c = null;
+    try{ c = x && x.e ? cvCmd(commandes, x.j, x.e) : ((commandes||{})[ev.id] ? {...commandes[ev.id], cle:ev.id} : null); }catch(er){}
+    if(c && CMD_FAIT.includes(c.statut)) return {fait:true, statut:c.statut, cle:c.cle, x};
+    if(String(ev.description||ev.desc||'').includes(CMD_TITRE)) return {fait:true, statut:'Placée', cle:(c && c.cle) || ev.id, x};
+    return {fait:false, statut:(c && c.statut) || '', cle:(c && c.cle) || ev.id, x}; };
+  const cmdPlacee = ev => cmdEtat(ev).fait;
+  const [cmdMenu0,setCmdMenu]=useState(null);   /* v834 : {id, x, y} */
+  const cmdMenu = cmdMenu0 ? cmdMenu0.id : '';
+  const cmdNoter = async (ev, statut) => { const c = cmdEtat(ev), x = c.x;
+    const info = x ? {day:x.e.day, job:cvJobCle(x.c, x.j)+(x.e.phase?' '+x.e.phase:''), ot:'', eventId:ev.id, calId:ev.calendarId||ev.calId, ...cvClientInfo(x.j)}
+                   : {day:String(ev.start||'').slice(0,10), job:ev.title||'', ot:'', eventId:ev.id, calId:ev.calendarId||ev.calId, client:'', eviter:[]};
+    setCmdMenu(null); try{ await basculerCommande(c.cle, info, statut); toast && toast(statut==='Rien à commander' ? '✓ Noté : pas besoin de commande pour cette job' : 'Remis « à commander »'); }catch(e){ toast && toast('Erreur : '+apiErrMsg(e)); } };
   const coin = (e, survol, otNo, otI) => { if(onChoisir) return null; const L = e.attachments||[], stop = ev=>ev.stopPropagation();
     const pas = {display:'inline-block',cursor:'pointer',background:'var(--bg2)',color:'var(--text)',borderRadius:4,padding:'0 4px',fontSize:10.5,lineHeight:'16px',fontWeight:800,boxShadow:'0 1px 2px rgba(0,0,0,.3)'};
-    return <span className={'ev-coin'+(survol ? ' ev-coin-h' : '')} style={{position:'absolute',top:2,right:2,display:'flex',gap:2,zIndex:3}} onPointerDown={stop} onPointerUp={stop} onMouseDown={stop}>
+    return <span className={'ev-coin'+(survol ? ' ev-coin-h' : '')} style={{position:'absolute',top:2,right:2,display:'flex',gap:2,zIndex:cmdMenu===e.id ? 60 : 3,...(cmdMenu===e.id ? {opacity:1} : {})}} onPointerDown={stop} onPointerUp={stop} onMouseDown={stop}>
       {(otNo || otI>=0) && <span role="button" style={pas} title={'Ordre de travail'+(otNo ? ' #'+otNo : '')+(otI>=0 ? ' — voir la feuille' : '')} onClick={ev=>{ stop(ev); if(otI>=0) setPjVoir({ev:e, i:otI}); else setEditEvent(e); }}>OT{otNo ? ' '+otNo : ''}</span>}
       {L.length>0 && <span role="button" style={pas} title={'Pièces jointes : '+L.map(a=>a.title).join(' · ')} onClick={ev=>{ stop(ev); setPjVoir({ev:e, i:0}); }}>📎{L.length>1 ? L.length : ''}</span>}
       <span role="button" style={{...pas, position:'relative'}} title={e.relance ? 'Client relancé le '+cvFmtDay(e.relance)+' — cliquer pour écrire de nouveau' : 'Écrire au client — confirmer la job, proposer un rendez-vous ou faire un rappel'} onClick={ev=>{ stop(ev); setEditEvent({...e, __action:'ecrire'}); }}>{e.relance ? <span style={{opacity:.45}}>✉️</span> : '✉️'}{e.relance && coche}</span>
-      <span role="button" style={{...pas, position:'relative'}} title={cmdPlacee(e) ? 'Commande envoyée — cliquer pour un autre bon' : 'Commander le stock pour cette job'} onClick={ev=>{ stop(ev); BC_PREFILL = {id:e.id, day:String(e.start||'').slice(0,10), title:e.title}; CRM_ALLER && CRM_ALLER('commandes', {}); }}>{cmdPlacee(e) ? <span style={{opacity:.45}}>🛒</span> : '🛒'}{cmdPlacee(e) && coche}</span>
+      {(()=>{ const ce = cmdEtat(e); return <span role="button" style={{...pas, position:'relative'}} title={ce.fait ? (ce.statut==='Rien à commander' ? 'Pas besoin de commande' : 'Commande envoyée') : 'Commande : pas besoin, ou faire le bon'} onClick={ev=>{ stop(ev); const X = ev.clientX, Y = ev.clientY; setCmdMenu(m=>m && m.id===e.id ? null : {id:e.id, x:X, y:Y}); }}>
+        {ce.fait ? <span style={{opacity:.45}}>🛒</span> : '🛒'}{ce.fait && coche}
+        {cmdMenu===e.id && <CmdChoix pos={cmdMenu0} fait={ce.fait} statut={ce.statut} onFermer={()=>setCmdMenu(null)} onRien={()=>cmdNoter(e, 'Rien à commander')} onAnnuler={()=>cmdNoter(e, 'À placer')}
+          onBon={()=>{ setCmdMenu(null); BC_PREFILL = {id:e.id, day:String(e.start||'').slice(0,10), title:e.title}; CRM_ALLER && CRM_ALLER('commandes', {}); }}/>}</span>; })()}
     </span>; };
   const pastilles = e => !isDesktop || !sansEquipe(e) ? null : <span style={{display:'inline-flex',gap:3,marginRight:4,verticalAlign:'middle'}} onPointerDown={ev=>ev.stopPropagation()} onMouseDown={ev=>ev.stopPropagation()}>
     {EQUIPES_ORDRE.filter(k=>CREW_COLORS[k]).map(k=><span key={k} title={'Attitrer à '+equipeNom(k)} draggable={false}
@@ -18816,7 +18874,7 @@ function cvParseEvent(e){
     code, phase: phase || (code?'SERV':''), servType, po, name, key: cvNorm(name), crew:[...crew],
     as: cvSuivi(e.description,'Appel de service'), ot: cvSuivi(e.description,'Ordre de travail'), fac: cvSuivi(e.description,'Facture'),
     client: (e.calendarId===CREW_CAL || e.calendarId===EN_ATTENTE_CAL) ? cvClientDescription(e.description, title) : null,   // v206 ; v248 : En Attente aussi
-    attente: e.calendarId===EN_ATTENTE_CAL, labelId: e.labelId||'', id: e.id||'', calId: e.calendarId||'', day: cvDay(e.start), start: e.start||'', end: e.end||'', allDay: !!e.allDay, location: e.location||'', title, attachments: e.attachments||[], desc: e.description||'', lien: e.htmlLink||'', colorId: e.colorId||'', calColor: e.calColor||'', couleurId: couleurIdEvenement(e)
+    attente: e.calendarId===EN_ATTENTE_CAL, labelId: e.labelId||'', id: e.id||'', calId: e.calendarId||'', day: cvDay(e.start), start: e.start||'', end: e.end||'', allDay: !!e.allDay, location: e.location||'', title, attachments: e.attachments||[], desc: e.description||'', relance: e.relance||'', lien: e.htmlLink||'', colorId: e.colorId||'', calColor: e.calColor||'', couleurId: couleurIdEvenement(e)
   };
 }
 
@@ -20644,6 +20702,18 @@ const CMD_FOURNISSEURS = ['Dubo','Lumen','Entrepôt'];   // un ou plusieurs (ex.
 const CMD_MODES = ['À aller chercher'];   // pas de livraison des fournisseurs pour l'instant : Dubo / Lumen = à aller chercher
 // Une seule commande pour les passages collés d'une même job et même phase (ex. rough sur 2 jours) :
 // si un passage de la même phase à 7 jours ou moins est réglé, celui-ci l'est aussi (via).
+// v834 : 🛒 — deux choix : pas besoin de commander (✓ noté sur le passage) ou faire le bon
+function CmdChoix({fait, statut, onRien, onBon, onAnnuler, onFermer, pos}){
+  useEffect(()=>{ const f = ()=>onFermer(); const t = setTimeout(()=>document.addEventListener('click', f), 0); return ()=>{ clearTimeout(t); document.removeEventListener('click', f); }; },[]);
+  const b = {display:'block',width:'100%',textAlign:'left',padding:'7px 10px',border:0,background:'transparent',color:'var(--text)',cursor:'pointer',fontSize:13,whiteSpace:'nowrap',borderRadius:6};
+  return <div onClick={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()}
+    style={{...(pos ? {position:'fixed',top:Math.min(pos.y+6, window.innerHeight-170),left:Math.max(8, Math.min(pos.x-110, window.innerWidth-230))} : {position:'absolute',top:'100%',right:0,marginTop:3}),zIndex:1000,background:'var(--bg2)',border:'1px solid var(--border2)',borderRadius:8,boxShadow:'0 6px 18px rgba(0,0,0,.3)',padding:4,minWidth:200,fontWeight:600}}>
+    {fait && <div className="muted" style={{fontSize:11.5,padding:'4px 10px'}}>{statut==='Rien à commander' ? '✓ Pas besoin de commande' : '✓ Commande envoyée'}</div>}
+    {statut!=='Rien à commander' && <button style={b} onClick={onRien}>✓ Pas besoin de commander</button>}
+    <button style={b} onClick={onBon}>🛒 Faire le bon de commande</button>
+    {fait && <button style={b} onClick={onAnnuler}>↩ Remettre « à commander »</button>}
+  </div>;
+}
 function cvCmd(commandes, job, e){
   commandes = commandes || {};
   const cle = e.id || (e.day+'|'+job.id), direct = commandes[cle];
