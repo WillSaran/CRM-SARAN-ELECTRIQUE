@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v844';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v845';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -18206,10 +18206,17 @@ function CommandesView({cfg, toast, refreshKey}){
     setOccupe(true);
     try{
       bcRetenirCourriel(f, courriel);
+      let refEnv = bc.ref;
+      if(bc.passage && !bc.passage.j.po && bc.passage.c.code!=='CRS'){   /* v845 : 1re commande d'une job sans PO = on crée son PO interne */
+        const no = await cvCreerPOInterne(cfg, bc.passage.j, registry||[], events||[]); bc.passage.j.po = no;
+        const ph = String(bc.passage.e.phase||'').trim(); refEnv = 'PO '+no+' — '+(ph ? ph.charAt(0).toUpperCase()+ph.slice(1).toLowerCase() : 'Service');
+        setBc(b=>({...b, ref:refEnv})); toast && toast('🧾 PO '+no+' créé pour '+(bc.passage.j.name||'cette job'));
+      }
+      const projetTxt = bc.passage ? String(bc.passage.e.title||'').trim() : (bc.job||'');
       const numero = 'BC-'+String((B.bons.length||0)+1+(bc.envoyes||[]).filter(e=>!B.bons.some(b=>b.numero===e.numero)).length).padStart(4,'0');
       const pourTxt = new Date(bc.pour+'T12:00:00').toLocaleDateString('fr-CA',{weekday:'long',day:'numeric',month:'long'});
-      const sujet = 'Commande '+numero+' — '+bc.ref+' — Saran Électrique';
-      const corps = 'Bonjour,\n\nRéf. : '+bc.ref+'\n'+(bc.mode==='À aller chercher' ? 'Ramassage : '+pourTxt+(bc.employe?' ('+bc.employe+')':'') : 'Livraison : '+pourTxt)+'\n\n'+articles+
+      const sujet = 'Commande '+numero+' — '+refEnv+' — Saran Électrique';
+      const corps = 'Bonjour,\n\nRéf. : '+refEnv+'\n'+(projetTxt && projetTxt.toUpperCase()!==String(refEnv).toUpperCase() ? 'Projet : '+projetTxt+'\n' : '')+(bc.mode==='À aller chercher' ? 'Ramassage : '+pourTxt+(bc.employe?' ('+bc.employe+')':'') : 'Livraison : '+pourTxt)+'\n\n'+articles+
         (bc.note ? '\n\nNote : '+bc.note : '')+'\n\nMerci !\nWilliam Saran — Saran Électrique\n(438) 490-3412';   /* v843 : courriel court */
       const rC = await courrielCrm({titre:'✉️ Commande '+numero+' — '+f, to:courriel, sujet, corps});   // v650 : envoyée du CRM ; annulée = rien n'est inscrit
       if(!rC){ setOccupe(false); return; }
@@ -18308,6 +18315,7 @@ function CommandesView({cfg, toast, refreshKey}){
         <button className="btn btn-sm" title="Liste à cocher pour le gars d'entrepôt (sans prix)" onClick={()=>feuilleEntrepot({ref:bc.ref, job:bc.job, lignes:bc.lignes, libre:bc.libre, verifier:bc.verifier, employe:bc.employe, pour:bc.pour, prep:bc.prep})}>🖨️ Feuille d'entrepôt</button></span>
       <span className="muted" style={{fontSize:12}}>Enregistré automatiquement · {bc.statut==='Confirmé' ? 'prêt à envoyer' : 'à confirmer avant l\'envoi'}</span>
     </div>
+    {bc.passage && !bc.passage.j.po && bc.passage.c.code!=='CRS' && <div className="card" style={{marginBottom:10,fontSize:13,borderLeft:'4px solid var(--accent)'}}>🧾 Cette job n'a pas encore de PO : <b>{cvProchainNo(bc.passage.c.code||'PART', registry||[], events||[])}</b> sera créé à l'envoi de la commande et servira de référence chez le fournisseur.</div>}
     {prepOn && <PrepEntrepot bc={bc} setBc={setBc} toast={toast} onFermer={()=>setPrepOn(false)}/>}
     {!prepOn && bc.prep && (()=>{ const r = prepResume(bc); return <div className="card" style={{marginBottom:10,fontSize:13,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',cursor:'pointer'}} onClick={()=>setPrepOn(true)}>
       <b>📦 Stock vérifié</b><span>{r.enStock} en stock</span><span style={{color:r.aCmd.length ? 'var(--danger, #c33)' : 'var(--success)',fontWeight:700}}>{r.aCmd.length} à commander</span>
@@ -19858,6 +19866,13 @@ function cvProchainNo(code, registry, events){
   const nums = [...registry.map(r=>r.po), ...events.map(e=>e.title)].map(t=>{ const m=String(t||'').match(re); return m?+m[1]:0; });
   return code+'-'+String(Math.max(0,...nums)+1).padStart(3,'0');
 }
+// v845 : PO interne créé à la 1re commande (particulier ou client sans PO) — inscrit au registre + ajouté au titre des passages
+async function cvCreerPOInterne(cfg, job, registry, events){
+  const code = job.client || 'PART', no = cvProchainNo(code, registry||[], events||[]);
+  await window.gapi.client.sheets.spreadsheets.values.append({spreadsheetId:cfg.memoireJobsSpreadsheetId, range:'A:A', valueInputOption:'RAW', insertDataOption:'INSERT_ROWS',
+    resource:{values:[[code, no, job.name||'', job.address||'', '', '', '', '', '', '', '', 'PO créé à la 1re commande le '+new Date().toLocaleDateString('fr-CA')]]}});
+  await cvRenommerPassages(job, '', no);
+  return no; }
 async function cvRenommerPassages(job, ancien, nouveau, setEtat){
   let n=0;
   for(const e of job.events){
@@ -20157,6 +20172,14 @@ async function cvOuvrirBonCommande(po, dossier){
 function CvLienPO({po, dossier, children}){ const [occ,setOcc]=useState(false);
   return <span role="button" title={'Ouvrir le bon de commande '+po} style={{color:'var(--accent)',fontWeight:700,cursor:'pointer',textDecoration:'underline',textDecorationStyle:'dotted'}}
     onClick={async e=>{ e.stopPropagation(); setOcc(true); try{ await cvOuvrirBonCommande(po, dossier); }finally{ setOcc(false); } }}>{children||po}{occ ? ' …' : ''}</span>; }
+// v845 : un PO interne n'est jamais réutilisé — si le client annule, on le marque « Annulé » (réactivable)
+function CvPOAnnule({cfg, registry, r, onChanged}){ const [st,setSt]=useState(r.statut||''), [occ,setOcc]=useState(false), annule = /annul/i.test(st);
+  const ecrire = async v => { setOcc(true); try{ const col = String.fromCharCode(65+(registry||{}).__colStatut);
+      await window.gapi.client.sheets.spreadsheets.values.update({spreadsheetId:cfg.memoireJobsSpreadsheetId, range:col+r.row, valueInputOption:'RAW', resource:{values:[[v]]}}); setSt(v); onChanged && onChanged(); }
+    catch(e){ alert('Erreur : '+apiErrMsg(e)); } setOcc(false); };
+  return <span style={{marginLeft:8}}>{annule && <b style={{color:'var(--danger)',marginRight:6}}>PO annulé</b>}
+    <button className="btn btn-sm" disabled={occ} style={{padding:'1px 7px',fontSize:11.5}} title={annule ? 'Le client revient : réactiver ce PO' : 'Le client a annulé : garder le numéro, marqué Annulé (jamais réutilisé)'}
+      onClick={()=>ecrire(annule ? '' : 'Annulé le '+new Date().toLocaleDateString('fr-CA'))}>{occ ? '…' : annule ? '↩ Réactiver' : 'Marquer annulé'}</button></span>; }
 function ClientJobDetail({job, clients, factures, appels, courriels, achats, facLignes, archives, cfg, registry, events, onChanged, enModal}){
   const [reglees, marquerRegle] = useVerifsReglees(cfg);
   const [ong,setOng]=useState('fiche');   // v565 : en grand, des onglets pour suivre la job
@@ -20193,7 +20216,8 @@ function ClientJobDetail({job, clients, factures, appels, courriels, achats, fac
     </Modal>}
     {r.projet && <div className="muted" style={{fontSize:13}}>{r.projet}</div>}
     <div style={{display:'grid',gridTemplateColumns:'auto 1fr',gap:'4px 14px',margin:'10px 0'}}>
-      <Row k={job.client==='PART'?'No de job':'PO'}>{job.po ? (job.client==='PART' ? job.po : <CvLienPO po={job.po} dossier={(job.reg||{}).dossier}/>) : (job.client==='PART'?'Pas encore de numéro':'Pas de PO')}{(job.posLies||[]).length>0 && <span className="muted"> + {job.posLies.map((x,i)=><React.Fragment key={x}>{i ? ', ' : ''}<CvLienPO po={x} dossier={regDe(x).dossier}/></React.Fragment>)}</span>}</Row>
+      <Row k={job.client==='PART'?'No de job':'PO'}>{job.po ? (job.client==='PART' ? job.po : <CvLienPO po={job.po} dossier={(job.reg||{}).dossier}/>) : (job.client==='PART'?'Pas encore de numéro':'Pas de PO')}
+        {job.po && r && r.row && <CvPOAnnule cfg={cfg} registry={registry} r={r} onChanged={onChanged}/>}{(job.posLies||[]).length>0 && <span className="muted"> + {job.posLies.map((x,i)=><React.Fragment key={x}>{i ? ', ' : ''}<CvLienPO po={x} dossier={regDe(x).dossier}/></React.Fragment>)}</span>}</Row>
       <Row k="Travaux">{job.address && <>{job.address} {maps && <a href={maps} target="_blank" rel="noopener" style={{color:'var(--accent)',fontSize:12.5}}>Maps ↗</a>}</>}</Row>
       <Row k="Chargé de projet">{job.client!=='PART' && cvChargeProjet(job, courriels)}</Row>
       <Row k="Montant PO">{posTous.length<2 && r.ht!=null && <><b>{cvMoney(r.ht)}</b> <span className="muted">avant taxes</span></>}{job.po && <button type="button" className="btn btn-sm" style={{marginLeft:8,padding:'1px 8px',fontSize:11.5}} title="Va chercher les factures que tu viens d'envoyer (petite fenêtre, ~1 min), puis relit le CRM" onClick={()=>majFacturesEnvoyees(typeof cfg!=='undefined' ? cfg : null)}>⟳ Mettre à jour</button>}</Row>
