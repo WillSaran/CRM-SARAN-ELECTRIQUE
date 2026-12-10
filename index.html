@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v852';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v853';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -11098,6 +11098,33 @@ async function leadsRefusAuto(L, toast){
   if(fermes.length && toast) toast('📭 Refus reçu par courriel — fermé et retiré de l\'agenda : '+fermes.map(l=>leadNomComplet(l.nom)||l.courriel).join(', '), 'ok');
   return fermes.length;
 }
+// v853 : agenda Google « Soumission » = les soumissions à produire (client qui a appelé, visite faite…)
+function SoumAgendaAProduire({docs, onProduire, toast, refreshKey, exclus}){
+  const [etat,setEtat]=useState(null), [cache,setCache]=useState({}), [voirTout,setVoirTout]=useState(false);
+  useEffect(()=>{ let ok = true; soumEvenements().then(r=>{ if(ok) setEtat(r); }).catch(e=>{ if(ok) setEtat({id:null, liste:[], err:apiErrMsg(e)}); }); return ()=>{ ok = false; }; },[refreshKey]);
+  const lies = useMemo(()=>{ const m = {}; (docs||[]).forEach(d=>{ try{ const x = JSON.parse(d.donnees||'{}'); if(x.evenement && x.evenement.id) m[x.evenement.id] = d; }catch(e){} }); return m; },[docs]);
+  if(!etat) return <div className="card muted" style={{fontSize:12.5,marginBottom:10}}>📅 Lecture de l'agenda Soumission…</div>;
+  if(!etat.id) return null;
+  const lim = new Date(); lim.setDate(lim.getDate()-60); const limS = localDateStr(lim);
+  const jourDe = e => String((e.start||{}).dateTime||(e.start||{}).date||'').slice(0,10);
+  const L = etat.liste.filter(e=>!cache[e.id] && ((e.extendedProperties||{}).private||{}).soum!=='non' && !lies[e.id] && !(exclus||new Set()).has(String(e.id).split('_')[0]) && jourDe(e)>=limS).sort((a,b)=>jourDe(a).localeCompare(jourDe(b)));
+  const aff = voirTout ? L : L.slice(0,8);
+  const pasBesoin = async e => { try{ await window.gapi.client.calendar.events.patch({calendarId:etat.id, eventId:e.id, resource:{extendedProperties:{private:{soum:'non'}}}}); setCache(c=>({...c, [e.id]:1})); toast && toast('Retiré des soumissions à produire'); }catch(er){ toast && toast('Erreur : '+apiErrMsg(er)); } };
+  return <div className="card" style={{marginBottom:10,borderLeft:'4px solid var(--accent)'}}>
+    <div style={{fontWeight:700,marginBottom:6,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>📅 À produire — agenda Soumission <span className="muted" style={{fontWeight:400}}>· {L.length}</span>
+      <span className="muted" style={{fontWeight:400,fontSize:12}}>(clients qui ont appelé / visites ; disparaît dès que la soumission est commencée)</span></div>
+    {!L.length ? <div className="muted" style={{fontSize:13}}>Rien à produire dans l'agenda Soumission.</div>
+    : aff.map(e=>{ const i = infosEvenement(e), j = jourDe(e), passe = j<localDateStr(new Date());
+      return <div key={e.id} style={{display:'grid',gridTemplateColumns:'74px 1fr auto',gap:8,alignItems:'center',padding:'6px 0',borderTop:'1px solid var(--border)',fontSize:13}}>
+        <span style={{fontWeight:700,color:passe ? 'var(--warning)' : undefined}} title={passe ? 'Visite passée — la soumission est à faire' : 'À venir'}>{cvFmtDay(j)}</span>
+        <span style={{minWidth:0}}><b>{i.nom || e.summary}</b>{i.adresse ? <span className="muted"> · {i.adresse}</span> : ''}{i.travaux ? <div className="muted" style={{fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{i.travaux.split('\n')[0]}</div> : null}</span>
+        <span style={{display:'flex',gap:6}}>
+          <button className="btn btn-sm btn-p" onClick={()=>onProduire(e, etat.id, i)} title="Ouvre une nouvelle soumission remplie avec ce client et la description de l'agenda">✏️ Produire</button>
+          <button className="btn btn-sm" onClick={()=>pasBesoin(e)} title="Pas de soumission pour celui-là (l'événement reste dans l'agenda)">✕</button></span>
+      </div>; })}
+    {L.length>8 && <button className="btn btn-sm" style={{marginTop:6}} onClick={()=>setVoirTout(!voirTout)}>{voirTout ? 'Voir moins' : 'Voir les '+L.length}</button>}
+  </div>;
+}
 function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
   const S = useSoumissions(cfg, refreshKey);
   const L = useLeads(refreshKey);   // v635
@@ -11452,6 +11479,10 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
             <button className="btn btn-sm" onClick={()=>rouvrir(x)}>Ouvrir</button>
             <button className="btn btn-sm" title={x.ferme ? 'La remettre dans la liste' : 'Je n\'en ai plus besoin : elle disparaît des listes (rien n\'est effacé)'} onClick={()=>DC.fermer(x, !x.ferme)}>{x.ferme ? 'Rouvrir' : 'Fermer'}</button></span></div>; })}
       </div>; })()}
+    {onglet==='afaire' && <SoumAgendaAProduire docs={DC.docs} exclus={new Set((L.liste||[]).map(l=>String(l.evenement||'').split('_')[0]).filter(Boolean))} toast={toast} refreshKey={refreshKey} onProduire={(e, calId, i)=>{
+      DOC_OUVRIR = null; DOC_PREFILL = {type:'Soumission', nom:i.nom, tel:i.tel, courriel:i.courriel, adresse:i.adresse, titre:i.titre,
+        visite: i.travaux ? '— Description de l\'agenda —\n'+i.travaux.trim() : '', evenement:{id:e.id, calId, titre:e.summary||''}};
+      setPrepKey(k=>k+1); setOnglet('preparer'); window.scrollTo(0,0); }}/>}
     {onglet==='afaire' && (()=>{ const carteDem = mode => <div className="card">
       {mode==='leads' && <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:6,flexWrap:'wrap'}}>
         <button className="btn btn-sm btn-p" onClick={()=>setNouveau(nouveau===null?'':null)}>+ Ajouter un lead</button>
