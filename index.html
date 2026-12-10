@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v843';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v844';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -774,6 +774,32 @@ function getRangeDays(viewMode, anchor, ext){
 }
 // v577 : petit calendrier du mois (dimanche → samedi), aujourd'hui encerclé, la période affichée surlignée; clic = aller à ce jour
 /* v812 : choix de date visuel (comme la mini-agenda) — clic sur la date = calendrier ; raccourcis Aujourd'hui / Demain / ‹ › */
+/* v844 : choix d'heure moderne — liste qui défile, au quart d'heure, on peut aussi taper (8, 830, 8:30, 8h30) */
+function ChampHeure({value, onChange, style}){
+  const [ouv,setOuv]=useState(false), [txt,setTxt]=useState(null), boite = useRef(null), liste = useRef(null);
+  const pad = n => String(n).padStart(2,'0'), joli = v => { const m = /^(\d{1,2}):(\d{2})/.exec(v||''); return m ? (+m[1])+' h '+m[2] : ''; };
+  const lire = t => { t = String(t||'').trim().toLowerCase().replace(/\s/g,''); let m = /^(\d{1,2})(?:[:h.]?(\d{2}))?$/.exec(t); if(!m && /^\d{3,4}$/.test(t)) m = [t, t.slice(0,-2), t.slice(-2)];
+    if(!m) return null; const h = +m[1], mi = +(m[2]||0); return h<24 && mi<60 ? pad(h)+':'+pad(mi) : null; };
+  const choisir = v => { onChange && onChange({target:{value:v}}); setOuv(false); setTxt(null); };
+  const heures = []; for(let h=5; h<=21; h++) for(const mi of [0,15,30,45]) heures.push(pad(h)+':'+pad(mi));
+  useEffect(()=>{ if(!ouv) return; const f = e=>{ if(boite.current && !boite.current.contains(e.target)) setOuv(false); }; document.addEventListener('mousedown', f);
+    setTimeout(()=>{ const L = liste.current; if(!L) return; const v = value || '08:00', [h,m] = v.split(':').map(Number), proche = pad(h)+':'+pad(Math.floor(m/15)*15);
+      const el = L.querySelector('[data-h="'+proche+'"]') || L.querySelector('[data-h="08:00"]'); if(el) L.scrollTop = el.offsetTop - L.clientHeight/2 + el.clientHeight/2; }, 0);
+    return ()=>document.removeEventListener('mousedown', f); },[ouv]);
+  return <span ref={boite} style={{position:'relative',display:'inline-block',...(style && style.width ? {} : {width:'100%'})}}>
+    <input value={txt!==null ? txt : joli(value)} placeholder="—" onFocus={()=>setOuv(true)} onClick={()=>setOuv(true)}
+      onChange={e=>setTxt(e.target.value)} onBlur={()=>{ if(txt!==null){ const v = lire(txt); if(v) onChange && onChange({target:{value:v}}); setTxt(null); } }}
+      onKeyDown={e=>{ if(e.key==='Enter'){ e.preventDefault(); const v = lire(txt!==null ? txt : ''); if(v) choisir(v); else setOuv(false); } if(e.key==='Escape') setOuv(false); }}
+      style={{cursor:'pointer',fontVariantNumeric:'tabular-nums',...(style||{}),width:style && style.width ? (style.width==='auto' ? 92 : style.width) : '100%',boxSizing:'border-box'}}/>
+    {ouv && <div ref={liste} style={{position:'absolute',top:'100%',left:0,marginTop:4,zIndex:1200,width:132,maxHeight:260,overflowY:'auto',background:'var(--bg2)',border:'1px solid var(--border2)',borderRadius:10,boxShadow:'0 10px 28px rgba(0,0,0,.35)',padding:4,scrollBehavior:'auto'}}>
+      {heures.map(v=>{ const sel = v===value, plein = v.endsWith(':00');
+        return <div key={v} data-h={v} onMouseDown={e=>{ e.preventDefault(); choisir(v); }}
+          style={{padding:'6px 10px',borderRadius:7,cursor:'pointer',fontVariantNumeric:'tabular-nums',fontSize:14,fontWeight:sel||plein ? 700 : 500,
+            background:sel ? 'var(--accent)' : 'transparent',color:sel ? '#fff' : plein ? 'var(--text)' : 'var(--muted)'}}
+          onMouseEnter={e=>{ if(!sel) e.currentTarget.style.background='var(--bg3)'; }} onMouseLeave={e=>{ if(!sel) e.currentTarget.style.background='transparent'; }}>{joli(v)}</div>; })}
+    </div>}
+  </span>;
+}
 function ChampDate({value, onChange}){
   const [ouv,setOuv]=useState(false), ref = useRef(null);
   useEffect(()=>{ if(!ouv) return; const f = e=>{ if(ref.current && !ref.current.contains(e.target)) setOuv(false); }; document.addEventListener('mousedown', f); return ()=>document.removeEventListener('mousedown', f); },[ouv]);
@@ -1655,7 +1681,7 @@ function CreateJobModal({opp, contact, cfg, onClose, onDone, addProjet, toast}){
     <div className="field"><label>Adresse</label><input value={opp.adresse} disabled/></div>
     <div className="row2">
       <div className="field"><label>Date</label><ChampDate value={date} onChange={setDate}/></div>
-      <div className="field"><label>Heure</label><input type="time" value={heure} onChange={e=>setHeure(e.target.value)}/></div>
+      <div className="field"><label>Heure</label><ChampHeure value={heure} onChange={e=>setHeure(e.target.value)}/></div>
     </div>
     <div className="row2">
       <div className="field"><label>Contracteur</label>
@@ -4052,7 +4078,7 @@ function RechercheResultats({cfg, refreshKey, q, sel, setSel, choisir, itemsRef}
       const nom = (c.code!=='PART' ? c.code+' ' : '')+j.name, f = {jobIds:[j.id], nom, ouvrir:c.code+j.id};
       const nums = j.events.flatMap(e=>[e.as, e.ot, e.fac]).concat(j.factures||[]).filter(Boolean).join(' ');
       if(ok(nom, c.name, j.address, j.po, (j.anciensNoms||[]).join(' '), nums)) proj.push({ic:'📋', t:nom, s:[j.address, j.po, j.last ? cvFmtDay(j.last)+' '+j.last.slice(0,4) : ''].filter(Boolean).join(' · '), cible:'projets', f, jobCle:c.code+j.id, tri:j.last||''});
-      j.events.forEach(e=>{ if(ok(e.title, e.location)) ag.push({ic:'📅', t:e.title, s:cvFmtDay(e.day)+' '+String(e.day).slice(0,4), ouvrir:()=>{ AGENDA_OUVRIR = {id:e.id, start:e.start||e.day}; aller('agenda'); setTimeout(()=>window.dispatchEvent(new Event('crm-agenda-ouvrir')), 50); }, tri:e.day, futur:e.day>=aujS}); });
+      j.events.forEach(e=>{ if(ok(e.title, e.location)) ag.push({ic:'📅', coul:(()=>{ try{ const st = agendaStyle({...e, calendarId:e.calId}); return st.background; }catch(er){ return ''; } })(), equipe:(()=>{ try{ const g = agendaGroupe({...e, calendarId:e.calId}); return g && g!=='autre' && g!=='attente' ? (CREW_INITIALS[g] || g) : g==='attente' ? 'En attente' : 'À attitrer'; }catch(er){ return ''; } })(), t:e.title, s:cvFmtDay(e.day)+' '+String(e.day).slice(0,4), ouvrir:()=>{ AGENDA_OUVRIR = {id:e.id, start:e.start||e.day}; aller('agenda'); setTimeout(()=>window.dispatchEvent(new Event('crm-agenda-ouvrir')), 50); }, tri:e.day, futur:e.day>=aujS}); });
     }));
     proj.sort((a,b)=>b.tri.localeCompare(a.tri));
     ag.sort((a,b)=>(b.futur-a.futur) || (a.futur ? a.tri.localeCompare(b.tri) : b.tri.localeCompare(a.tri)));
@@ -4087,7 +4113,7 @@ function RechercheResultats({cfg, refreshKey, q, sel, setSel, choisir, itemsRef}
       : !plat.length ? <div className="muted" style={{padding:10,fontSize:13}}>Rien trouvé pour « {q} ».</div>
       : groupes.map(([t,l])=><div key={t}><div className="rg-titre">{t}</div>
         {l.map(it=>{ i++; const k = i; return <div key={k} className={'rg-item'+(k===sel ? ' sel' : '')} onMouseEnter={()=>setSel(k)} onMouseDown={e=>{ e.preventDefault(); choisir(it); }}>
-          <span>{it.ic}</span><span style={{fontWeight:600,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{it.t}</span>{it.s && <span className="rg-sous">{it.s}</span>}</div>; })}</div>)}
+          <span>{it.ic}</span>{it.coul && <span title={it.equipe ? 'Équipe : '+it.equipe : ''} style={{width:12,height:12,borderRadius:'50%',flexShrink:0,background:it.coul,border:'1px solid rgba(0,0,0,.25)'}}></span>}<span style={{fontWeight:600,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{it.t}</span>{it.s && <span className="rg-sous">{it.s}</span>}</div>; })}</div>)}
   </div>;
 }
 function ConvertisseurBarre({compact}){
@@ -6739,7 +6765,7 @@ function QuickJobModal({cfg, addProjet, toast, onClose, onDone, initialDate, ini
     <div className="field"><label>Adresse</label><ChampAdresse value={adresse} onChange={setAdresse} placeholder="Commence à taper une adresse…"/></div>
     <div className="row2">
       <div className="field"><label>Date</label><ChampDate value={date} onChange={setDate}/></div>
-      <div className="field"><label>Heure</label><input type="time" value={heure} onChange={e=>setHeure(e.target.value)}/></div>
+      <div className="field"><label>Heure</label><ChampHeure value={heure} onChange={e=>setHeure(e.target.value)}/></div>
     </div>
     <div className="row2">
       <div className="field"><label>Contracteur</label>
@@ -6897,8 +6923,8 @@ function NouvelleJobAgenda({cfg, addProjet, toast, onClose, onDone, initialDate,
       </div></div>
     {!attente && <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'flex-end',marginBottom:12}}>
       <div className="field" style={{margin:0,minWidth:260}}><label>Date</label><ChampDate value={date} onChange={setDate}/></div>
-      {!journee && <div className="field" style={{margin:0}}><label>Début</label><input type="time" value={debut} onChange={e=>{ const v = e.target.value; setDebut(v); setFin(f=>finApres(v, f)); }}/></div>}
-      {!journee && <div className="field" style={{margin:0}}><label>Fin</label><input type="time" value={fin} onChange={e=>setFin(e.target.value)}/></div>}
+      {!journee && <div className="field" style={{margin:0}}><label>Début</label><ChampHeure value={debut} onChange={e=>{ const v = e.target.value; setDebut(v); setFin(f=>finApres(v, f)); }}/></div>}
+      {!journee && <div className="field" style={{margin:0}}><label>Fin</label><ChampHeure value={fin} onChange={e=>setFin(e.target.value)}/></div>}
       <label style={{display:'flex',gap:4,alignItems:'center',fontSize:13,paddingBottom:8}}><input type="checkbox" checked={journee} onChange={e=>setJournee(e.target.checked)} style={{width:'auto'}}/> Toute la journée</label>
     </div>}
     <div className="field"><label>Travaux demandés</label><TexteDeplie value={travaux} onChange={setTravaux} placeholder="Ce qu'il y a à faire (va dans la description de l'événement)"/></div>
@@ -7270,8 +7296,8 @@ function EditEventModal({cfg, event, job, onClose, onSaved, onRelance, toast}){
     <div className="field"><label>Date</label><ChampDate value={date} onChange={setDate}/></div>
     <label style={{display:'flex',gap:6,alignItems:'center',fontSize:13,margin:'-4px 0 8px'}}><input type="checkbox" checked={journee} onChange={e=>setJournee(e.target.checked)} style={{width:'auto'}}/> Toute la journée</label>
     {!journee ? <div className="row2">
-      <div className="field"><label>Début</label><input type="time" value={heureDebut} onChange={e=>{ const v = e.target.value; setHeureDebut(v); setHeureFin(f=>finApres(v, f)); }}/></div>
-      <div className="field"><label>Fin</label><input type="time" value={heureFin} onChange={e=>setHeureFin(e.target.value)}/></div>
+      <div className="field"><label>Début</label><ChampHeure value={heureDebut} onChange={e=>{ const v = e.target.value; setHeureDebut(v); setHeureFin(f=>finApres(v, f)); }}/></div>
+      <div className="field"><label>Fin</label><ChampHeure value={heureFin} onChange={e=>setHeureFin(e.target.value)}/></div>
     </div> : <div className="muted" style={{fontSize:12,marginBottom:10}}>Toute la journée — décoche pour lui donner des heures.</div>}
 
     <div className="field">
@@ -24517,8 +24543,8 @@ function EvenementClient({c, adresse, tel, courriel, onFermer}){
     {!attente && <>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}><span className="muted" style={{width:70}}>Quand</span>
         <input type="date" value={jour} onChange={e=>setJour(e.target.value)} style={{width:'auto',padding:'4px 8px'}}/>
-        {!journee && <><input type="time" value={debut} onChange={e=>{ const v = e.target.value; setDebut(v); setFin(f=>finApres(v, f)); }} style={{width:'auto',padding:'4px 8px'}}/><span className="muted">à</span>
-          <input type="time" value={fin} onChange={e=>setFin(e.target.value)} style={{width:'auto',padding:'4px 8px'}}/></>}
+        {!journee && <><ChampHeure value={debut} onChange={e=>{ const v = e.target.value; setDebut(v); setFin(f=>finApres(v, f)); }} style={{width:'auto',padding:'4px 8px'}}/><span className="muted">à</span>
+          <ChampHeure value={fin} onChange={e=>setFin(e.target.value)} style={{width:'auto',padding:'4px 8px'}}/></>}
         <label style={{display:'flex',gap:4,alignItems:'center'}}><input type="checkbox" checked={journee} onChange={e=>setJournee(e.target.checked)}/> Toute la journée</label></div>
       <div style={{display:'flex',gap:5,flexWrap:'wrap',alignItems:'center'}}><span className="muted" style={{width:70}}>Équipe</span>
         <button className={'btn btn-sm'+(!qui?' btn-p':'')} onClick={()=>setQui('')}>Plus tard</button>
