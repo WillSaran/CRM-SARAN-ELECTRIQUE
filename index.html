@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v846';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v847';   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -4663,6 +4663,27 @@ function TableauDeBordView(props){
     <div style={{display:'flex',gap:6,marginBottom:10}}>{[['projet','🏗️ Gestion de projet'],['finance','💵 Gestion finance']].map(([k,l])=><button key={k} className={'btn btn-sm'+(ong===k?' btn-p':'')} onClick={()=>choisir(k)}>{l}</button>)}</div>
     {ong==='finance' ? <VerrouCompta cfg={props.cfg}><Finances cfg={props.cfg} refreshKey={props.refreshKey}/></VerrouCompta> : <TableauDeBordProjets {...props}/>}
   </div>; }
+// v847 : confirmer la description d'un passage en un clic — on lit, on corrige au besoin, « ✓ Confirmer la description »
+function DescConfirmer({x, onClose, onConfirme, toast}){
+  const [txt,setTxt]=useState(texteDescription(x.e.desc||'')), [occ,setOcc]=useState(false), avant = texteDescription(x.e.desc||'');
+  const ok = async () => { setOcc(true);
+    try{ const res = {extendedProperties:{private:{descVerif:new Date().toISOString().slice(0,10)}}}; if(txt!==avant) res.description = txt;
+      await window.gapi.client.calendar.events.patch({calendarId:x.e.calId, eventId:x.e.id, resource:res});
+      x.e.desc = txt; onConfirme(); toast && toast(txt!==avant ? '✓ Description corrigée et confirmée' : '✓ Description confirmée'); onClose(); }
+    catch(e){ setOcc(false); toast && toast('Erreur : '+apiErrMsg(e)); } };
+  useEffect(()=>{ const f = e=>{ if(e.key==='Escape') onClose(); }; document.addEventListener('keydown', f); return ()=>document.removeEventListener('keydown', f); },[]);
+  return <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(0,0,0,.45)',zIndex:2000,display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+    <div className="card" onClick={e=>e.stopPropagation()} style={{width:'min(620px,100%)',maxHeight:'90vh',display:'flex',flexDirection:'column',gap:8}}>
+      <div style={{display:'flex',gap:8,alignItems:'flex-start'}}>
+        <div style={{flex:1,minWidth:0}}><b style={{fontSize:15}}>📝 {x.e.title}</b><div className="muted" style={{fontSize:12.5}}>{cvFmtDay(x.e.day)}{x.e.location ? ' · '+x.e.location : ''}</div></div>
+        <button className="btn btn-sm" onClick={onClose} title="Fermer (Échap)">✕</button></div>
+      <textarea value={txt} onChange={e=>setTxt(e.target.value)} style={{width:'100%',boxSizing:'border-box',minHeight:260,flex:1,fontFamily:'inherit',fontSize:13.5,lineHeight:1.45}} placeholder="Aucune description"/>
+      <div style={{display:'flex',gap:8,justifyContent:'flex-end',alignItems:'center'}}>
+        {txt!==avant && <span className="muted" style={{fontSize:12,marginRight:'auto'}}>Modifiée — sera enregistrée dans l'événement</span>}
+        <button className="btn" onClick={onClose}>Fermer</button>
+        <button className="btn btn-p" disabled={occ} onClick={ok}>{occ ? 'Enregistrement…' : '✓ Confirmer la description'}</button></div>
+    </div></div>;
+}
 // v834 : Tableau de bord — semaine à confirmer : chaque passage relancé (✉️) et commande réglée (🛒) ; 5 jours confirmés = semaine confirmée
 function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate}){
   const [quelle,setQuelle]=useState(()=>{ try{ return localStorage.getItem('dash_semconf')||'proch'; }catch(e){ return 'proch'; } });
@@ -4670,6 +4691,7 @@ function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate})
   const [ecrire,setEcrire]=useState(null), [relances,setRelances]=useState({}), [rien,setRien]=useState({}), [menu,setMenu]=useState(null), [ouvert,setOuvert]=useState(true);
   const [menuR,setMenuR]=useState(null);   /* v836 : ✉️ — pas besoin / écrire / revoir l'événement */
   const [menuD,setMenuD]=useState(null), [descs,setDescs]=useState({});   /* v837 : 📝 description vérifiée */
+  const [descX,setDescX]=useState(null);   /* v847 : un clic = la description à confirmer */
   const descVal = x => descs[x.e.id]!==undefined ? descs[x.e.id] : x.e.descOk, okDesc = x => !!descVal(x);
   const descNoter = async (x, val) => { setMenuD(null);
     try{ await window.gapi.client.calendar.events.patch({calendarId:x.e.calId, eventId:x.e.id, resource:{extendedProperties:{private:{descVerif:val}}}});
@@ -4710,11 +4732,7 @@ function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate})
         {!J.L.length ? <div className="muted" style={{fontSize:12}}>Rien de prévu</div> : J.L.map(x=>{ const r = okRel(x), c = etatCmd(x);
           return <div key={x.e.id+x.e.day} style={{display:'flex',gap:6,alignItems:'center',padding:'4px 0',borderTop:'1px solid var(--border)',fontSize:12.5}}>
             <span onClick={()=>setEcrire({...x, mode:'voir'})} style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',cursor:'pointer',textDecoration:'underline dotted'}} title={'Ouvrir l\'événement (description, corrections) — '+x.e.title}><b style={{color:'var(--accent)'}}>{x.c.code!=='PART' ? x.c.code+' ' : ''}</b>{x.j.name}</span>
-            <span style={{position:'relative'}}>{pastille(okDesc(x), '📝', okDesc(x) ? 'Description vérifiée'+(/^\d{4}-/.test(String(descVal(x))) ? ' le '+cvFmtDay(descVal(x)) : '') : 'Description de l\'événement : la revoir et la cocher', ev=>{ ev.stopPropagation(); setMenu(null); setMenuR(null); setMenuD(m=>m===x.e.id ? null : x.e.id); })}
-              {menuD===x.e.id && <MenuChoix onFermer={()=>setMenuD(null)} titre={okDesc(x) ? '✓ Description vérifiée' : ''} items={[
-                ['📝 Ouvrir l\'événement (corriger la description)', ()=>{ setMenuD(null); setEcrire({...x, mode:'voir', verif:true}); }],
-                !okDesc(x) && ['✓ Description à jour', ()=>descNoter(x, new Date().toISOString().slice(0,10))],
-                okDesc(x) && ['↩ Remettre « à vérifier »', ()=>descNoter(x, '')]].filter(Boolean)}/>}</span>
+            {pastille(okDesc(x), '📝', okDesc(x) ? 'Description confirmée'+(/^\d{4}-/.test(String(descVal(x))) ? ' le '+cvFmtDay(descVal(x)) : '')+' — cliquer pour la relire' : 'Lire et confirmer la description', ev=>{ ev.stopPropagation(); setMenu(null); setMenuR(null); setDescX(x); })}
             <span style={{position:'relative'}}>{pastille(r, '✉️', r ? (relVal(x)==='pas besoin' ? 'Pas besoin de relancer' : 'Client relancé'+(/^\d{4}-/.test(String(relVal(x))) ? ' le '+cvFmtDay(relVal(x)) : '')) : 'Relance : pas besoin, ou écrire au client', ev=>{ ev.stopPropagation(); setMenu(null); setMenuD(null); setMenuR(m=>m===x.e.id ? null : x.e.id); })}
               {menuR===x.e.id && <MenuChoix onFermer={()=>setMenuR(null)} titre={r ? (relVal(x)==='pas besoin' ? '✓ Pas besoin de relancer' : '✓ Client relancé') : ''} items={[
                 relVal(x)!=='pas besoin' && ['✓ Pas besoin de relancer', ()=>relNoter(x, 'pas besoin')],
@@ -4726,6 +4744,7 @@ function SemaineAConfirmer({cfg, tous, cmds, enregistrerCmd, toast, onNavigate})
           </div>; })}
       </div>)}
     </div>}
+    {descX && <DescConfirmer x={descX} toast={toast} onClose={()=>setDescX(null)} onConfirme={()=>{ const id = descX.e.id; setDescs(r=>({...r, [id]:new Date().toISOString().slice(0,10)})); }}/>}
     {stockX && <StockNote titre={cvJobCle(stockX.c, stockX.j)+' — '+cvFmtDay(stockX.e.day)} initial={(()=>{ try{ return cvCmd(cmds, stockX.j, stockX.e).note||''; }catch(e){ return ''; } })()} onClose={()=>setStockX(null)} onOk={note=>noterRien(stockX, 'Rien à commander', note)}/>}
     {ecrire && <EditEventModal cfg={cfg} event={{...ecrire.e, calendarId:ecrire.e.calId, description:ecrire.e.desc, ...(ecrire.mode==='voir' ? {} : {__action:'ecrire'})}} job={ecrire} toast={toast}
       onClose={()=>setEcrire(null)} onSaved={()=>{ if(ecrire.verif) descNoter(ecrire, new Date().toISOString().slice(0,10)); }} onRelance={()=>{ const id = ecrire.e.id; setRelances(r=>({...r, [id]:new Date().toISOString().slice(0,10)})); }}/>}
