@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v868';   // v860 : lecture des feuilles (registre des jobs, factures…) — on réessaie si Google refuse, sinon on garde la dernière bonne lecture (avant : vide → jobs sans PO, prix ni factures, jobs en double)   // v859 : rapport de chantier — photos plus étirées (le PDF ignorait object-fit), photo du blocage à droite de sa description, chargement qui ne reste plus pris   // v858 : recherche → événement d'agenda ouvert directement par-dessus (comme les comptes clients), l'agenda se place sur sa semaine derrière   // v857 : clic sur un résultat de recherche (agenda) ne se referme plus ; AP au code complet (DW0014) + type de passage ; clic sur l'AP = l'AP seul   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v869';   // v860 : lecture des feuilles (registre des jobs, factures…) — on réessaie si Google refuse, sinon on garde la dernière bonne lecture (avant : vide → jobs sans PO, prix ni factures, jobs en double)   // v859 : rapport de chantier — photos plus étirées (le PDF ignorait object-fit), photo du blocage à droite de sa description, chargement qui ne reste plus pris   // v858 : recherche → événement d'agenda ouvert directement par-dessus (comme les comptes clients), l'agenda se place sur sa semaine derrière   // v857 : clic sur un résultat de recherche (agenda) ne se referme plus ; AP au code complet (DW0014) + type de passage ; clic sur l'AP = l'AP seul   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -8990,6 +8990,21 @@ function paiScoreNom(de, f){
   return s;
 }
 // Toutes les combinaisons de 2 à maxN factures dont la somme = montant (± 2 ¢), au plus 3 solutions.
+// v869 : combinaison de factures (aucune limite de nombre) qui donne le montant, à 2 ¢ près — {fs, unique} ; unique = une seule combinaison possible
+const PAI_SOMMES_CACHE = new Map();   // le calcul peut prendre ~0,3 s pour 40 factures : gardé en mémoire
+function paiSommesTout(liste, montant){
+  const cle = montant+'|'+liste.map(f=>f.num+':'+f.solde).join(',');
+  if(PAI_SOMMES_CACHE.has(cle)) return PAI_SOMMES_CACHE.get(cle);
+  const r = paiSommesCalcul(liste, montant); if(PAI_SOMMES_CACHE.size>500) PAI_SOMMES_CACHE.clear(); PAI_SOMMES_CACHE.set(cle, r); return r; }
+function paiSommesCalcul(liste, montant){
+  const cible = Math.round(montant*100), v = liste.map(f=>Math.round(f.solde*100)); if(cible<=0 || cible>10000000 || v.some(x=>x<=0)) return null;
+  const N = cible+3, par = new Int16Array(N).fill(-1), voies = new Uint8Array(N); voies[0] = 1;
+  v.forEach((x,i)=>{ for(let t=N-1; t>=x; t--){ if(!voies[t-x]) continue; if(!voies[t]) par[t] = i; voies[t] = Math.min(2, voies[t]+voies[t-x]); } });
+  let t = -1, n = 0; for(let d=0; d<=2 && t<0; d++) for(const c of [cible-d, cible+d]) if(c>0 && c<N && voies[c]){ t = c; break; }
+  if(t<0) return null; for(let c=cible-2; c<=cible+2; c++) if(c>0 && c<N) n += voies[c];
+  const fs = []; let c = t, garde = 0; while(c>0 && garde++<500){ const i = par[c]; if(i<0) return null; fs.push(liste[i]); c -= v[i]; }
+  return fs.length>=2 ? {fs:fs.reverse(), unique:n===1} : null;
+}
 function paiSommes(liste, montant, maxN){
   const out=[], n=liste.length, cible=Math.round(montant*100), v=liste.map(f=>Math.round(f.solde*100));
   const rec=(i, pris, tot)=>{ if(out.length>=3) return;
@@ -9100,7 +9115,8 @@ function paiementsAnalyser(factures, paiements, nomDe, separes, adr){
       const parEstime = !partiel && lues.length>1 && Math.abs(tot-p.montant)>=1 && lues.every(nomOk) && lues.some(f=>f.estime);   // une seule facture ≈ : on garde « Corriger la facture » (v189)
       ajoute(lues, 'Numéro'+(lues.length>1?'s':'')+' écrit'+(lues.length>1?'s':'')+' dans le message'+(Math.abs(tot-p.montant)>0.05 && Math.abs(tot-p.montant)<1 ? ' (montant arrondi)' : partiel ? ' — versement partiel (reste '+cvMoney(Math.round((tot-p.montant)*100)/100)+')'
           : parEstime ? ' — montants calculés (≈) : écart de '+cvMoney(Math.round((p.montant-tot)*100)/100)+' à corriger avec les PDF' : ''),
-        Math.abs(tot-p.montant)<1 || partiel || parEstime ? 'sur' : 'verifier');
+        Math.abs(tot-p.montant)<1 || partiel || parEstime ? 'sur' : 'probable');   // v869 : numéros écrits mais montant différent → proposé en premier (un clic)
+      if(opts.length) opts[opts.length-1].ecrits = true;
       // v189 : montant calculé (≈) d'une facture importée qui ne balance pas avec le paiement qui la nomme : proposer de corriger la facture
       const o = opts[opts.length-1]; if(o && lues.length===1 && lues[0].estime && lues[0].paye<0.05 && Math.abs(o.ecart)>0.05){ o.corriger = p.montant; o.raison += ' · montant de la facture calculé (≈ '+cvMoney(lues[0].ttc)+'), le paiement dit '+cvMoney(p.montant); } }
     // 2. Une facture du même montant exact
@@ -9114,20 +9130,16 @@ function paiementsAnalyser(factures, paiements, nomDe, separes, adr){
     // 3. Plusieurs factures du même client qui donnent le montant
     // v868 : regroupées comme les comptes à recevoir (même nom de client, même si deux courriels — ex. Rotar : ratarr29 et rotarr29)
     paiGroupesCompagnies(cands).map(x=>x.fs).forEach(g=>{ const ok = g.some(nomOk); if(!ok && g.length>6) return;
-      const l = g.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).slice(0, ok ? 22 : 6);
-      paiSommes(l, p.montant, l.length>16 ? 3 : 5).forEach(fs=>ajoute(fs, fs.length+' factures du même client = le montant', ok ? 'sur' : 'probable')); });
+      // v869 : RÈGLE DE WILLIAM — pas de limite au nombre de factures (CRS en a plus de 20). Sans numéros écrits dans le paiement, c'est une PROPOSITION à valider à la main.
+      const l = g.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)) || (+a.num - +b.num)).slice(0, ok ? 60 : 6);
+      if(l.length<=6) paiSommes(l, p.montant, 6).forEach(fs=>ajoute(fs, fs.length+' factures du même client = le montant', 'probable'));
+      else { const r = paiSommesTout(l, p.montant); if(r) ajoute(r.fs, r.fs.length+' factures du même client = le montant'+(r.unique ? '' : ' (il y a d\'autres combinaisons possibles — vérifie)'), r.unique && ok ? 'probable' : 'verifier'); } });
     // v285 : le client paie tout son compte d'un coup, sans numéros (ex. Payne : 28 000 $ + 1 797,77 $ = toutes ses factures moins ses crédits)
     paiGroupesCompagnies(cands.filter(f=>f.etat==='impayee' || f.etat==='partielle' || f.etat==='credit')).forEach(g=>{
       if(g.fs.length<2 || !g.fs.some(nomOk)) return; const tot = Math.round(g.fs.reduce((t,f)=>t+f.solde,0)*100)/100;
       if(Math.abs(tot-p.montant)>=1) return; const nc = g.fs.filter(f=>f.etat==='credit').length, nf = g.fs.length - nc;
       ajoute(g.fs.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)) || (+a.num - +b.num)),
         'Tout le compte du client ('+nf+' facture'+(nf>1?'s':'')+(nc ? ' − '+nc+' crédit'+(nc>1?'s':'') : '')+')'+(Math.abs(tot-p.montant)>0.05 ? ' — écart de '+cvMoney(Math.round((p.montant-tot)*100)/100) : ''), 'sur'); });
-    // v868 : le client paie tout son compte SAUF une ou deux factures (ex. Payne 9 089,88 $ = 7 factures, la 2721 pas payée) — plus que 5 factures, que les sommes ne voient pas
-    paiGroupesCompagnies(cands.filter(f=>f.etat==='impayee' || f.etat==='partielle')).forEach(g=>{
-      if(g.fs.length<4 || g.fs.length>30 || !g.fs.some(nomOk)) return; const c = f => Math.round(f.solde*100), tot = g.fs.reduce((t,f)=>t+c(f),0), cible = Math.round(p.montant*100), tri = l => l.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)) || (+a.num - +b.num));
-      let n = 0; const ok = ex => { if(n>=3) return; n++; ajoute(tri(g.fs.filter(f=>!ex.includes(f))), 'Tout le compte du client sauf '+ex.map(f=>'#'+f.num).join(' et ')+' ('+(g.fs.length-ex.length)+' factures)', 'sur'); };
-      g.fs.forEach((a,i)=>{ if(Math.abs(tot-c(a)-cible)<=2) ok([a]); });
-      g.fs.forEach((a,i)=>g.fs.slice(i+1).forEach(b=>{ if(Math.abs(tot-c(a)-c(b)-cible)<=2) ok([a,b]); })); });
     exacts.filter(f=>!nomOk(f) && adrOk(f)).forEach(f=>ajoute([f], 'Même montant · même adresse (conjoint ?)', 'sur'));
     exacts.filter(f=>!nomOk(f) && !adrOk(f)).forEach(f=>ajoute([f], 'Même montant (nom différent)', 'probable'));
     // 4. Le client ressemble mais le montant ne balance pas : paiement partiel ou acompte ?
@@ -9138,7 +9150,10 @@ function paiementsAnalyser(factures, paiements, nomDe, separes, adr){
     const rang = {sur:0, probable:1, verifier:2};
     opts.sort((a,b)=>rang[a.niveau]-rang[b.niveau] || Math.abs(a.ecart)-Math.abs(b.ecart));
     // Deux propositions « sûres » différentes = pas sûr : on te laisse choisir.
-    if(opts.filter(o=>o.niveau==='sur').length>1) opts.forEach(o=>{ if(o.niveau==='sur') o.niveau='probable'; });
+    // v869 : les factures ÉCRITES dans le paiement passent avant tout le reste — pas de blocage quand c'est clair
+    const ecrit = opts.find(o=>o.ecrits && o.niveau==='sur');
+    if(ecrit){ opts.forEach(o=>{ if(o!==ecrit && o.niveau==='sur') o.niveau='probable'; }); opts.sort((a,b)=>(b===ecrit)-(a===ecrit)); }
+    else if(opts.filter(o=>o.niveau==='sur').length>1) opts.forEach(o=>{ if(o.niveau==='sur') o.niveau='probable'; });
     return opts.slice(0,4);
   };
   attente.forEach(p=>{ propositions[p.row] = proposer(p); });
