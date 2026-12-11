@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v867';   // v860 : lecture des feuilles (registre des jobs, factures…) — on réessaie si Google refuse, sinon on garde la dernière bonne lecture (avant : vide → jobs sans PO, prix ni factures, jobs en double)   // v859 : rapport de chantier — photos plus étirées (le PDF ignorait object-fit), photo du blocage à droite de sa description, chargement qui ne reste plus pris   // v858 : recherche → événement d'agenda ouvert directement par-dessus (comme les comptes clients), l'agenda se place sur sa semaine derrière   // v857 : clic sur un résultat de recherche (agenda) ne se referme plus ; AP au code complet (DW0014) + type de passage ; clic sur l'AP = l'AP seul   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v868';   // v860 : lecture des feuilles (registre des jobs, factures…) — on réessaie si Google refuse, sinon on garde la dernière bonne lecture (avant : vide → jobs sans PO, prix ni factures, jobs en double)   // v859 : rapport de chantier — photos plus étirées (le PDF ignorait object-fit), photo du blocage à droite de sa description, chargement qui ne reste plus pris   // v858 : recherche → événement d'agenda ouvert directement par-dessus (comme les comptes clients), l'agenda se place sur sa semaine derrière   // v857 : clic sur un résultat de recherche (agenda) ne se referme plus ; AP au code complet (DW0014) + type de passage ; clic sur l'AP = l'AP seul   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -8874,6 +8874,20 @@ function paiJours(d){ const t = Date.parse(String(d||'').slice(0,10)); return is
 // v493 : le vrai montant d'une facture = le bloc des totaux du PDF envoyé au client (escompte compris).
 // Les factures importées du logiciel sans PDF ont un montant recalculé avec les lignes : il ne voit jamais l'escompte (ce n'est pas une ligne).
 const facNbr = s => { const v = cvNum(String(s||'').replace(/[\s\u00a0$]/g,'').replace(',', '.')); return v==null ? null : v; };
+// v868 : bloc des totaux d'une facture (gabarit CMEQ) : la rangée de chiffres juste sous l'en-tête « … MONTANT DÛ », lue par position
+function facPdfTotaux(pages){
+  let tot = null, esc = null, plein = null;
+  for(const pg of [...pages].reverse()){ const h = pg.find(x=>/MONTANT\s*D[ÛU]/i.test(x.str)); if(!h || tot) continue;
+    const n = pg.filter(x=>x.y < h.y-3 && x.y > h.y-28 && /^-?\$?\s*\d[\d  ]*,\d{2}$/.test(x.str.trim())).sort((a,b)=>a.x-b.x).map(x=>facNbr(x.str));
+    if(n.length >= 6) tot = n;
+    const ligne = re => { const e = pg.find(x=>re.test(x.str)); if(!e) return null; const v = pg.filter(x=>Math.abs(x.y-e.y)<4 && x.x>e.x && /\d,\d{2}/.test(x.str)).sort((a,b)=>a.x-b.x)[0]; return v ? {e:e.str, v:facNbr(v.str)} : null; };
+    esc = ligne(/Escompte accord/i); plein = ligne(/Montant total/i); }
+  if(!tot) return null;
+  const [vente, retenue, sousTotal, tps, tvq, total] = tot, du = tot.length>=9 ? tot[8] : null;
+  if(!(total > 0) || Math.abs((sousTotal||0) + (tps||0) + (tvq||0) - total) > 0.05) return null;   // le bloc doit se tenir
+  return {sousTotal, total, du, escomptePct:esc ? (facNbr((esc.e.match(/(\d+(?:[.,]\d+)?)\s*%/)||[])[1])||0) : 0, escompte:esc ? esc.v : 0, plein:plein ? plein.v : null}; }
+// v868 : factures remplacées par une autre (corrigées et renvoyées au client) — inscrites « Annulée — remplacée par » au registre
+const FAC_REMPLACEMENTS = {'2836':{par:'2841', le:'2026-12-08'}};   // Rostyslav Rotar : soumission erronée, 2841 au montant payé
 async function facturePdfMontant(num){
   const r = await gmReq('messages?maxResults=6&q='+encodeURIComponent('in:sent subject:"Facture #'+num+'" has:attachment'));
   for(const m0 of (r.messages||[])){ const m = await gmReq('messages/'+m0.id+'?format=full');
@@ -8882,17 +8896,8 @@ async function facturePdfMontant(num){
       const pages = await relevePdfPages(new Blob([Uint8Array.from(bin, c=>c.charCodeAt(0))], {type:'application/pdf'}));
       const txt = pages.map(pg=>pg.map(x=>x.str).join(' ')).join(' ').replace(/\s+/g,' ');
       if(!new RegExp('FACTURE\\s*'+num+'\\b|\\b'+num+'\\s+\\d{2}/\\d{2}/\\d{4}').test(txt)) continue;   // bon numéro de facture
-      // bloc des totaux : la rangée de chiffres juste sous l'en-tête « … MONTANT DÛ » (lue par position, pas dans l'ordre du texte)
-      let tot = null, esc = null, plein = null;
-      for(const pg of [...pages].reverse()){ const h = pg.find(x=>/MONTANT\s*D[ÛU]/i.test(x.str)); if(!h || tot) continue;
-        const n = pg.filter(x=>x.y < h.y-3 && x.y > h.y-28 && /^-?\$?\s*\d[\d  ]*,\d{2}$/.test(x.str.trim())).sort((a,b)=>a.x-b.x).map(x=>facNbr(x.str));
-        if(n.length >= 6) tot = n;
-        const ligne = re => { const e = pg.find(x=>re.test(x.str)); if(!e) return null; const v = pg.filter(x=>Math.abs(x.y-e.y)<4 && x.x>e.x && /\d,\d{2}/.test(x.str)).sort((a,b)=>a.x-b.x)[0]; return v ? {e:e.str, v:facNbr(v.str)} : null; };
-        esc = ligne(/Escompte accord/i); plein = ligne(/Montant total/i); }
-      if(!tot) continue;
-      const [vente, retenue, sousTotal, tps, tvq, total] = tot, du = tot.length>=9 ? tot[8] : null;
-      if(!(total > 0) || Math.abs((sousTotal||0) + (tps||0) + (tvq||0) - total) > 0.05) continue;   // le bloc doit se tenir
-      return {num, sousTotal, total, du, escomptePct:esc ? (facNbr((esc.e.match(/(\d+(?:[.,]\d+)?)\s*%/)||[])[1])||0) : 0, escompte:esc ? esc.v : 0, plein:plein ? plein.v : null,
+      const t = facPdfTotaux(pages); if(!t) continue;
+      return {num, ...t,
         date:new Date(+m.internalDate).toISOString().slice(0,10), msg:m.id}; }catch(e){} } }
   return null; }
 function paiLireFactures(rows){
@@ -8937,7 +8942,7 @@ function facNomEcrit(f){ const n = String((f && f.nom)||'').trim().replace(FAC_A
 // v866 : le nom du PROJET = la ligne à la hauteur de « Page 1 de 1 » (ex. « CRS St-Denis ») ; le client = le destinataire en dessous (facPdfNomClient)
 function facPdfProjet(pages){ const pg = (pages||[])[0]||[], t = x => String(x.str||'').trim();
   const page = pg.find(x=>/^Page\b/i.test(t(x))); if(!page) return '';
-  const L = pg.filter(x=>t(x) && x!==page && x.x>30 && x.x<360 && Math.abs(x.y-page.y)<3 && !/^(page|de|\d+(\s*de\s*\d+)?)$/i.test(t(x))).sort((a,b)=>a.x-b.x);
+  const L = pg.filter(x=>t(x) && x!==page && x.x>30 && x.x<360 && Math.abs(x.y-page.y)<3 && !/^(page|de|\d+(\s*de\s*\d+)?)$/i.test(t(x)) && !/termes|cr[ée]dit|transaction|livraison|\bNEQ\b/i.test(t(x))).sort((a,b)=>a.x-b.x);
   const nom = L.map(t).join(' ').replace(/\bPage\b.*$/i,'').replace(/\s+/g,' ').trim();
   return /@/.test(nom) || NOM_NOUS_RE.test(nom) ? '' : nom; }
 function facPdfNomClient(pages){ const pg = (pages||[])[0]||[], t = x => String(x.str||'').trim();
@@ -9107,8 +9112,8 @@ function paiementsAnalyser(factures, paiements, nomDe, separes, adr){
     cands.filter(f=>nomOk(f) && f.solde-p.montant>=1 && f.solde-p.montant<=Math.max(5, f.solde*0.05)).forEach(f=>{ const d = Math.round((f.solde-p.montant)*100)/100;
       ajoute([f], 'Même client — il manque '+cvMoney(d)+' (escompte ?)', 'probable'); const o = opts[opts.length-1]; if(o && o.factures[0]===f.num) o.escompte = d; });
     // 3. Plusieurs factures du même client qui donnent le montant
-    const groupes = {}; cands.forEach(f=>{ (groupes[paiClientCle(f)]=groupes[paiClientCle(f)]||[]).push(f); });
-    Object.values(groupes).forEach(g=>{ const ok = g.some(nomOk); if(!ok && g.length>6) return;
+    // v868 : regroupées comme les comptes à recevoir (même nom de client, même si deux courriels — ex. Rotar : ratarr29 et rotarr29)
+    paiGroupesCompagnies(cands).map(x=>x.fs).forEach(g=>{ const ok = g.some(nomOk); if(!ok && g.length>6) return;
       const l = g.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).slice(0, ok ? 22 : 6);
       paiSommes(l, p.montant, l.length>16 ? 3 : 5).forEach(fs=>ajoute(fs, fs.length+' factures du même client = le montant', ok ? 'sur' : 'probable')); });
     // v285 : le client paie tout son compte d'un coup, sans numéros (ex. Payne : 28 000 $ + 1 797,77 $ = toutes ses factures moins ses crédits)
@@ -9117,6 +9122,12 @@ function paiementsAnalyser(factures, paiements, nomDe, separes, adr){
       if(Math.abs(tot-p.montant)>=1) return; const nc = g.fs.filter(f=>f.etat==='credit').length, nf = g.fs.length - nc;
       ajoute(g.fs.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)) || (+a.num - +b.num)),
         'Tout le compte du client ('+nf+' facture'+(nf>1?'s':'')+(nc ? ' − '+nc+' crédit'+(nc>1?'s':'') : '')+')'+(Math.abs(tot-p.montant)>0.05 ? ' — écart de '+cvMoney(Math.round((p.montant-tot)*100)/100) : ''), 'sur'); });
+    // v868 : le client paie tout son compte SAUF une ou deux factures (ex. Payne 9 089,88 $ = 7 factures, la 2721 pas payée) — plus que 5 factures, que les sommes ne voient pas
+    paiGroupesCompagnies(cands.filter(f=>f.etat==='impayee' || f.etat==='partielle')).forEach(g=>{
+      if(g.fs.length<4 || g.fs.length>30 || !g.fs.some(nomOk)) return; const c = f => Math.round(f.solde*100), tot = g.fs.reduce((t,f)=>t+c(f),0), cible = Math.round(p.montant*100), tri = l => l.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)) || (+a.num - +b.num));
+      let n = 0; const ok = ex => { if(n>=3) return; n++; ajoute(tri(g.fs.filter(f=>!ex.includes(f))), 'Tout le compte du client sauf '+ex.map(f=>'#'+f.num).join(' et ')+' ('+(g.fs.length-ex.length)+' factures)', 'sur'); };
+      g.fs.forEach((a,i)=>{ if(Math.abs(tot-c(a)-cible)<=2) ok([a]); });
+      g.fs.forEach((a,i)=>g.fs.slice(i+1).forEach(b=>{ if(Math.abs(tot-c(a)-c(b)-cible)<=2) ok([a,b]); })); });
     exacts.filter(f=>!nomOk(f) && adrOk(f)).forEach(f=>ajoute([f], 'Même montant · même adresse (conjoint ?)', 'sur'));
     exacts.filter(f=>!nomOk(f) && !adrOk(f)).forEach(f=>ajoute([f], 'Même montant (nom différent)', 'probable'));
     // 4. Le client ressemble mais le montant ne balance pas : paiement partiel ou acompte ?
@@ -9328,6 +9339,41 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
   // v681 : colonne Nom vide (facture adressée à un courriel) → le nom écrit sur le PDF est inscrit au registre
   // v698 : aussi quand la colonne Nom contient autre chose qu'un nom connu (ex. « BORNE ÉLECTRIQUE », titre du travail) :
   //        le nom du bloc d'adresse du PDF remplace le titre ; un nom déjà au Répertoire, ou qui rejoint la fiche du courriel, n'est pas touché.
+  // v868 : factures déjà envoyées revérifiées dans les courriels envoyés (60 jours) — PDF au gabarit de nos factures :
+  //   pas au registre (ex. 2841 envoyée dans un courriel « Factures », pas « Facture #… ») → ajoutée ; montant changé et renvoyée → registre corrigé ;
+  //   FAC_REMPLACEMENTS → l'ancienne inscrite « Annulée — remplacée par ».
+  const envVus = useRef(false);
+  useEffect(()=>{ if(!id || !data || envVus.current || !peutLireCourriels()) return; envVus.current = true;
+    const F = data.factures, cols = F.__cols || {}, tous = F.__tous || new Set(), L = i => String.fromCharCode(65+i), maj = [], ajout = [];
+    Object.entries(FAC_REMPLACEMENTS).forEach(([n, r])=>{ const f = F[n], st = F.__stCol; if(f && !f.annulee && st>=0) maj.push({range:L(st)+f.row, values:[['Annulée — remplacée par '+r.par+' ('+r.le+')']]}); });
+    let vus = {}; try{ vus = JSON.parse(localStorage.getItem('crm.facEnvoisVus')||'{}')||{}; }catch(e){}
+    (async()=>{ try{ const r = await gmReq('messages?maxResults=40&q='+encodeURIComponent('in:sent has:attachment filename:pdf newer_than:60d'));
+      for(const m0 of (r.messages||[])){ if(vus[m0.id]) continue;
+        const m = await gmReq('messages/'+m0.id+'?format=full'), dEnv = new Date(+m.internalDate).toISOString().slice(0,10);
+        const a = (gmEntete(m,'To').match(/[\w.+'-]+@[\w-]+(?:\.[\w-]+)+/)||[''])[0].toLowerCase();
+        const pj = gmPiecesJointes(m.payload).filter(x=>/\.pdf$/i.test(x.nom||'') && /factur/i.test(x.nom||''));
+        let fini = true;
+        for(const x of pj){ try{ const d = await gmReq('messages/'+m.id+'/attachments/'+x.att), bin = atob(String(d.data||'').replace(/-/g,'+').replace(/_/g,'/'));
+          const pages = await relevePdfPages(new Blob([Uint8Array.from(bin, c=>c.charCodeAt(0))], {type:'application/pdf'}));
+          const txt = pages.map(pg=>pg.map(y=>y.str).join(' ')).join(' ').replace(/\s+/g,' ');
+          if(!/Facture [ée]mise par/i.test(txt) || !NOM_NOUS_RE.test(txt)) continue;   // nos factures seulement (pas celles des fournisseurs)
+          const num = (String(x.nom).match(/(\d{4,5})/)||[])[1] || (txt.match(/FACTURE\s+(\d{4,5})\b/)||[])[1]; if(!num || !new RegExp('\\b'+num+'\\b').test(txt)) continue;
+          const t = facPdfTotaux(pages); if(!t) continue;
+          const dm = txt.match(new RegExp('\\b'+num+'\\s+(\\d{2})/(\\d{2})/(\\d{4})')) || txt.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/), dFac = dm ? dm[3]+'-'+dm[2]+'-'+dm[1] : dEnv, f = F[num];
+          if(!tous.has(num)){ if(ajout.some(y=>y.num===num)) continue;
+            ajout.push({num, date:dFac, cli:a, po:'AUCUN', nom:facPdfNomClient(pages), desc:facPdfProjet(pages), ht:t.sousTotal.toFixed(2), ttc:t.total.toFixed(2), env:dEnv}); }
+          else if(f && !f.annulee && !(f.escompte>0) && !(t.escompte>0) && Math.abs((f.ttc||0)-t.total)>0.02 && dEnv >= String(f.envoi||'').slice(0,10)){
+            if(cols.ht>=0) maj.push({range:L(cols.ht)+f.row, values:[[t.sousTotal.toFixed(2)]]}); if(cols.ttc>=0) maj.push({range:L(cols.ttc)+f.row, values:[[t.total.toFixed(2)]]}); }
+        }catch(e){ fini = false; } }
+        if(fini) vus[m0.id] = 1; }
+    }catch(e){}
+    const S = window.gapi.client.sheets.spreadsheets;
+    try{ if(maj.length) await S.values.batchUpdate({spreadsheetId:id, resource:{valueInputOption:'RAW', data:maj}});
+      if(ajout.length){ const n = Math.max(...Object.values(cols).filter(v=>v>=0))+1;
+        await S.values.append({spreadsheetId:id, range:'A:A', valueInputOption:'RAW', insertDataOption:'INSERT_ROWS',
+          resource:{values:ajout.map(y=>{ const row = Array(n).fill(''); Object.entries(y).forEach(([k,v])=>{ if(cols[k]>=0) row[cols[k]] = v; }); return row; })}}); }
+      try{ localStorage.setItem('crm.facEnvoisVus', JSON.stringify(vus)); }catch(e){}
+      if(maj.length || ajout.length) setTick(t=>t+1); }catch(e){} })(); },[id, data]);
   const nomEssais = useRef(new Set());
   useEffect(()=>{ if(!id || !data) return;
     const F = data.factures, cols = F.__cols || {};
@@ -9371,7 +9417,7 @@ function PaiementsView({cfg, cfgRep, refreshKey, q, contacts, compact, envoyees,
       .catch(e=>setErr('Confirmation automatique impossible : '+apiErrMsg(e)));
   },[data, facturesX, nomDe, separes, adr]);
   useEffect(()=>{ if(!id) return; let ok=true;
-    Promise.all([lireCache(id, 'A1:N', refreshKey>0||tick>0), lireCache(id, 'Paiements!A1:L', refreshKey>0||tick>0).catch(()=>null), lireCache(id, SUIVI_CPT_RANGE, refreshKey>0||tick>0).catch(()=>null)])
+    Promise.all([lireCache(id, 'A1:Z', refreshKey>0||tick>0), lireCache(id, 'Paiements!A1:L', refreshKey>0||tick>0).catch(()=>null), lireCache(id, SUIVI_CPT_RANGE, refreshKey>0||tick>0).catch(()=>null)])
       .then(([f,p,sv])=>{ if(ok){ setData({factures:paiLireFactures(f.result.values||[]), paiements: p ? paiLirePaiements(p.result.values||[]) : [], onglet: !!p, suivi: sv ? suiviCptLire(sv.result.values||[]) : {}}); setErr(''); } })
       .catch(e=>{ if(ok) setErr(apiErrMsg(e)); });
     return ()=>{ ok=false; }; },[id, refreshKey, tick]);
