@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v869';   // v860 : lecture des feuilles (registre des jobs, factures…) — on réessaie si Google refuse, sinon on garde la dernière bonne lecture (avant : vide → jobs sans PO, prix ni factures, jobs en double)   // v859 : rapport de chantier — photos plus étirées (le PDF ignorait object-fit), photo du blocage à droite de sa description, chargement qui ne reste plus pris   // v858 : recherche → événement d'agenda ouvert directement par-dessus (comme les comptes clients), l'agenda se place sur sa semaine derrière   // v857 : clic sur un résultat de recherche (agenda) ne se referme plus ; AP au code complet (DW0014) + type de passage ; clic sur l'AP = l'AP seul   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
+const APP_VERSION = 'v861';   // v861 : soumissions — plus de doublon (envoi du CRM + même courriel lu par La mémoire = une seule) ; À relancer groupé par date d'envoi   // v860 : lecture des feuilles (registre des jobs, factures…) — on réessaie si Google refuse, sinon on garde la dernière bonne lecture (avant : vide → jobs sans PO, prix ni factures, jobs en double)   // v859 : rapport de chantier — photos plus étirées (le PDF ignorait object-fit), photo du blocage à droite de sa description, chargement qui ne reste plus pris   // v858 : recherche → événement d'agenda ouvert directement par-dessus (comme les comptes clients), l'agenda se place sur sa semaine derrière   // v857 : clic sur un résultat de recherche (agenda) ne se referme plus ; AP au code complet (DW0014) + type de passage ; clic sur l'AP = l'AP seul   // v816 : mémos vocaux enregistrés en .m4a (ou convertis en .wav) — lisibles sur iPhone   // v800 : nouvel onglet « Documents » (bibliothèque dans ton Drive — Code électrique, normes, fiches techniques)   // v751 : étape 4 — la borne / le cordon sortent de la ligne Matériel (comptés une seule fois, sur leur ligne « à part »)   // v750 : catalogue — l'onglet « Catalogue CRM » de STOCK PUNCH PRO n'est plus lu comme une catégorie (produits en double, recherche et FIL tout croches depuis le 24 nov.)   // v743 : étape 5 — la borne / le cordon (à part) ont leur prix modifiable, le buffer et le forfait portent sur les travaux seulement ; étapes numérotées 1-2-3-4   // v741 : cordon de génératrice montré à part dans la soumission (comme la borne) ; unité « FIL » du catalogue = mètres (le prix au pied se convertit)   // v740 : fiche client vérifiée gardée dans la feuille (colonne Infos demande) — plus seulement dans le navigateur ; tél./adresse lus dans le courriel de la demande   // v739 : Bons de commande en attente — créer un bon l'enregistre, on le prépare, on le confirme, puis on l'envoie   // v717 : Thor — agenda de la semaine aux couleurs des employés, tableaux qui tiennent dans la fenêtre, discussions rangées par sphère, Thor réveillé à l'ouverture du CRM
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -10323,6 +10323,16 @@ function useSoumissions(cfg, refreshKey){
       liste = (r.result.values||[]).slice(1).map((x,i)=>({row:i+2, cle:x[0]||'', type:x[1]||'', date:String(x[2]||'').slice(0,10), no:x[3]||'', client:x[4]||'', courriel:(x[5]||'').toLowerCase(),
         sujet:x[6]||'', extrait:x[7]||'', montant:cvNum(x[8]), pdf:x[9]||'', lien:x[10]||'', reponse:x[11]||'', statut:x[12]||'', le:x[13]||'', note:x[14]||'', photos:x[15]||'', infos:(()=>{ try{ return x[16] ? JSON.parse(x[16]) : null; }catch(e){ return null; } })(), typeProjet:x[17]||'', relance:String(x[20]||''), accuse:x[18]||'', titre:x[19]||''})).filter(x=>x.cle);
     }catch(e){ existe = false; }
+    /* v861 : une soumission E-… envoyée du CRM était là 2 fois — la ligne du CRM (CRM-E-0011, avec le montant) et le même courriel lu par
+       La mémoire (« Bonjour Danny, voici notre soumission… »). On garde la ligne du CRM et on y ramène le lien, la réponse et le statut du courriel. */
+    { const parNo = {}; liste.forEach(x=>{ if(x.type==='Envoyée' && /^CRM-/.test(x.cle) && x.no) parNo[x.no] = x; });
+      liste = liste.filter(x=>{ if(x.type!=='Envoyée' || /^CRM-/.test(x.cle)) return true;
+        const m = String(x.sujet||'').match(/Soumission\s+(E-\d+)/i), c = m && parNo[m[1].toUpperCase()];
+        if(!c) return true;
+        ['lien','reponse','pdf','extrait'].forEach(k=>{ if(!c[k] && x[k]) c[k] = x[k]; });
+        if(!c.statut && x.statut){ c.statut = x.statut; c.le = c.le || x.le; }
+        if(!c.relance && x.relance) c.relance = x.relance;
+        c.jumelle = x; return false; }); }
     try{
       if(idA){ const d = await lireCache(idA, 'Documents!A1:L', force);
         const vus = new Set();
@@ -11665,7 +11675,15 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
         <div style={{marginTop:14}}><div style={{fontWeight:700,margin:'0 0 6px 2px'}}>Leads achetés</div><LeadsView cfg={cfg} L={L} q={q} toast={toast} onSoumission={soumDeLead} soumDe={l=>{ const sd = demandeDeLead(l); return sd ? {s:sd, brouillon:brouillons[sd.cle]} : null; }}/></div></>; })()}
 
     {onglet==='relancer' && <div className="card">
-      {aRelancer.map(s=><React.Fragment key={s.cle}>{CarteEnvoyee({s})}</React.Fragment>)}
+      {/* v861 : groupées par date d'envoi, avec le total de chaque groupe */}
+      {[['Envoyées il y a 1 à 2 semaines', 7, 13], ['Envoyées il y a 2 à 4 semaines', 14, 29], ['Envoyées le mois passé (30 à 60 jours)', 30, 60]].map(([lib, a, b])=>{
+        const L = aRelancer.filter(s=>{ const j = soumJours(s.date)||0; return j>=a && j<=b; }).sort((x,y)=>y.date.localeCompare(x.date));
+        if(!L.length) return null;
+        const tot = L.reduce((t,s)=>t+(+s.montant||0), 0);
+        return <div key={lib} style={{marginBottom:10}}>
+          <div style={{display:'flex',alignItems:'baseline',gap:8,padding:'8px 2px 6px',borderBottom:'2px solid var(--accent)',marginBottom:2}}>
+            <b style={{fontSize:15}}>{lib}</b><span className="muted" style={{fontSize:12.5}}>· {L.length} soumission{L.length>1?'s':''}{tot ? ' · '+cvMoney(tot)+' avant taxes' : ''}</span></div>
+          {L.map(s=><React.Fragment key={s.cle}>{CarteEnvoyee({s})}</React.Fragment>)}</div>; })}
       {S.lu && !aRelancer.length && <div className="muted" style={{fontSize:13,padding:'8px 0'}}>Personne à relancer cette semaine 👍</div>}
       {tropVieilles>0 && <div className="muted" style={{fontSize:11.5,marginTop:6}}>{tropVieilles} soumission{tropVieilles>1?'s':''} sans nouvelles depuis plus de 60 jours — dans le ③ Registre (en attente), classe-les ✕ refusées si c'est mort.</div>}
     </div>}
