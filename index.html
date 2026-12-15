@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v883';   // v883 : soumission / document — enregistré tout seul quand on quitte l'éditeur (autre page, autre onglet, nouvelle soumission) ; avertissement si on ferme la page avec des changements
+const APP_VERSION = 'v884';   // v884 : agenda Soumission = la liste maître des soumissions — couleurs 🔴 à faire / 🟡 envoyée / 🟢 acceptée (⚫ refusée), pastille sur chaque carte, « Synchroniser l'agenda » met les cartes manquantes dedans ; acceptée reste verte dans Soumission (copie dans En Attente au choix)
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -11326,7 +11326,7 @@ async function leadsRefusAuto(L, toast){
 }
 // v853 : agenda Google « Soumission » = les soumissions à produire (client qui a appelé, visite faite…)
 function SoumAgendaAProduire({docs, onProduire, toast, refreshKey, exclus}){
-  const [etat,setEtat]=useState(null), [cache,setCache]=useState({}), [voirTout,setVoirTout]=useState(false);
+  const [etat,setEtat]=useState(null), [cache,setCache]=useState({}), [voirTout,setVoirTout]=useState(false), rougeFait = useRef(false);
   useEffect(()=>{ let ok = true; soumEvenements().then(r=>{ if(ok) setEtat(r); }).catch(e=>{ if(ok) setEtat({id:null, liste:[], err:apiErrMsg(e)}); }); return ()=>{ ok = false; }; },[refreshKey]);
   const lies = useMemo(()=>{ const m = {}; (docs||[]).forEach(d=>{ try{ const x = JSON.parse(d.donnees||'{}'); if(x.evenement && x.evenement.id) m[x.evenement.id] = d; }catch(e){} }); return m; },[docs]);
   if(!etat) return <div className="card muted" style={{fontSize:12.5,marginBottom:10}}>📅 Lecture de l'agenda Soumission…</div>;
@@ -11335,9 +11335,10 @@ function SoumAgendaAProduire({docs, onProduire, toast, refreshKey, exclus}){
   const jourDe = e => String((e.start||{}).dateTime||(e.start||{}).date||'').slice(0,10);
   const L = etat.liste.filter(e=>!cache[e.id] && ((e.extendedProperties||{}).private||{}).soum!=='non' && !lies[e.id] && !(exclus||new Set()).has(String(e.id).split('_')[0]) && jourDe(e)>=limS).sort((a,b)=>jourDe(a).localeCompare(jourDe(b)));
   const aff = voirTout ? L : L.slice(0,8);
+  if(!rougeFait.current && L.length){ rougeFait.current = true; L.filter(e=>e.colorId!==SOUM_COUL.afaire.id).forEach(e=>window.gapi.client.calendar.events.patch({calendarId:etat.id, eventId:e.id, resource:{colorId:SOUM_COUL.afaire.id}}).catch(()=>{})); }   /* v884 : à produire = rouge */
   const pasBesoin = async e => { try{ await window.gapi.client.calendar.events.patch({calendarId:etat.id, eventId:e.id, resource:{extendedProperties:{private:{soum:'non'}}}}); setCache(c=>({...c, [e.id]:1})); toast && toast('Retiré des soumissions à produire'); }catch(er){ toast && toast('Erreur : '+apiErrMsg(er)); } };
   return <div className="card" style={{marginBottom:10,borderLeft:'4px solid var(--accent)'}}>
-    <div style={{fontWeight:700,marginBottom:6,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>📅 À produire — agenda Soumission <span className="muted" style={{fontWeight:400}}>· {L.length}</span>
+    <div style={{fontWeight:700,marginBottom:6,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>🔴 À produire — agenda Soumission <span className="muted" style={{fontWeight:400}}>· {L.length}</span>
       <span className="muted" style={{fontWeight:400,fontSize:12}}>(clients qui ont appelé / visites ; disparaît dès que la soumission est commencée)</span></div>
     {!L.length ? <div className="muted" style={{fontSize:13}}>Rien à produire dans l'agenda Soumission.</div>
     : aff.map(e=>{ const i = infosEvenement(e), j = jourDe(e), passe = j<localDateStr(new Date());
@@ -11406,6 +11407,17 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
   const liesA = new Set(Object.values(brouillons).map(x=>x.numero));
   const orphelins = DC.docs.filter(x=>x.type==='Soumission' && !x.ferme && !envNoA.has(x.numero) && !liesA.has(x.numero))
     .sort((a,b)=>(+(String(b.numero||'').replace(/\D/g,''))||0)-(+(String(a.numero||'').replace(/\D/g,''))||0));
+  // v884 : agenda Soumission — chaque carte doit y être ; pastille de couleur, « + agenda », synchroniser
+  const [agEv,setAgEv]=useState(null), [agOcc,setAgOcc]=useState('');
+  const relireAg = () => soumEvenements().then(setAgEv).catch(()=>setAgEv({id:null, liste:[]}));
+  useEffect(()=>{ relireAg(); },[refreshKey]);
+  const jsonDe = x => { try{ return JSON.parse((x && x.donnees)||'{}'); }catch(e){ return {}; } };
+  const carteSoum = s => { const b = brouillons[s.cle], bi = jsonDe(b), i = infosDe(s);
+    return {cle:s.cle, no:b && b.numero, client:i.nom || s.client, courriel:i.courriel, tel:i.tel, adresse:i.adresse, titre:(s.titre && s.titre.split(' — ')[1]) || i.type || s.sujet || '', date:s.date, evenement:bi.evenement, travaux:i.travaux}; };
+  const carteDoc = x => { const bi = jsonDe(x); return {cle:bi.origine||'', no:x.numero, client:x.client, courriel:x.courriel, tel:bi.tel, adresse:bi.adresse, titre:x.titre, date:String(x.date||'').slice(0,10), evenement:bi.evenement}; };
+  const evDe = c => agEv && agEv.id ? soumEvChercher(agEv, c) : null;
+  const mettreAgenda = async (c, k) => { if(!agEv || !agEv.id) return; setAgOcc(k);
+    try{ await soumAgendaMettre(agEv.id, c, 'afaire', evDe(c)); toast && toast('🔴 Mise dans l\'agenda Soumission'); await relireAg(); }catch(e){ toast && toast('Agenda : '+apiErrMsg(e)); } setAgOcc(''); };
   const [relierOuv,setRelierOuv]=useState('');
   const relierALead = async (doc, l) => { setOccupe('rel'+doc.numero);
     try{ const sd = demandeDeLead(l), cle = sd && !brouillons[sd.cle] ? sd.cle : (await creerDemandeLead(l)).cle;
@@ -11419,7 +11431,9 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
   const action = async (s, statut, note)=>{
     setOccupe(s.cle);
     try{ await S.marquer(s, statut, note); toast && toast(statut ? 'Soumission : '+statut.toLowerCase() : 'Remise à faire');
-      if(statut==='Acceptée') soumAccepteeVersEnAttente(cfg, s, toast); }
+      if(statut==='Acceptée') soumAccepteeVersEnAttente(cfg, s, toast).then(relireAg);
+      else if(statut==='Refusée') soumAgendaStatut(cfg, s, 'refusee', toast).then(relireAg);
+      else if(statut==='En attente' && s.type==='Envoyée') soumAgendaStatut(cfg, s, 'envoyee', toast).then(relireAg); }
     catch(e){ toast && toast('Erreur : '+apiErrMsg(e)); S.relire(); }
     setOccupe('');
   };
@@ -11509,7 +11523,8 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
           <div style={{fontWeight:700,fontSize:14,display:'flex',gap:6,alignItems:'baseline'}}><span>{ouv?'▾ ':'▸ '}{(s.titre && s.titre.split(' — ')[0]) || i.nom || s.client || s.sujet}</span>
             <button className="btn btn-sm" title="Modifier le titre, le type et le lieu de cette carte" style={{padding:'0 6px',fontSize:11,fontWeight:400}}
               onClick={e=>{ e.stopPropagation(); setEdC({cle:s.cle, nom:(s.titre && s.titre.split(' — ')[0]) || i.nom || s.client || '', type:i.type||'', lieu:ville||''}); }}>✏️</button></div>
-          <div className="muted" style={{fontSize:12.5}}>{[i.type, ville, cvFmtDay(s.date)+(j>0 ? ' · il y a '+j+' j' : '')].filter(Boolean).join(' · ')}</div></>}
+          <div className="muted" style={{fontSize:12.5}}>{[i.type, ville, cvFmtDay(s.date)+(j>0 ? ' · il y a '+j+' j' : '')].filter(Boolean).join(' · ')}</div>
+          {estAFaire(s) && agEv && agEv.id && <div style={{marginTop:3}}><SoumPastille ev={evDe(carteSoum(s))} occupe={agOcc===s.cle} onMettre={()=>mettreAgenda(carteSoum(s), s.cle)}/></div>}</>}
           {(attente || b || prop.length>0 || s.reponse || jointesDe(s).length>0) && <div style={{marginTop:3,display:'flex',gap:6,flexWrap:'wrap'}}>
             {attente && tag('En attente'+(s.note ? ' · '+s.note : ''))}
             {jointesDe(s).length>0 && tag('🔗 + '+jointesDe(s).length+' jointe'+(jointesDe(s).length>1?'s':''), jointesDe(s).map(x=>x.sujet||x.titre).join(' · '))}
@@ -11680,6 +11695,7 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
       if(s) S.marquer(s, 'Faite', 'Soumission '+doc.numero).catch(()=>{});
       const idL = leadDeCle(doc.origine), lead = idL && L.liste.find(l=>String(l.id||l.row).replace(/\s+/g,'')===idL);   // v648
       if(lead && !LEADS_FERMES.includes(lead.statut)) L.ecrire(lead, {statut:'Soumission envoyée', contact:leadAujourdhui()}).catch(()=>{});
+      soumAgendaStatut(cfg, {cle:doc.origine||'', no:doc.numero, client:doc.nom, courriel:doc.courriel, titre:doc.titre, date:localDateStr(new Date())}, 'envoyee', toast, doc.evenement).then(relireAg);   /* v884 : jaune */
       setTimeout(()=>S.relire(), 1500); }}/>}
     {onglet!=='preparer' && <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Chercher (client, adresse, numéro…)" style={{width:'100%',boxSizing:'border-box',marginBottom:10}}/>}
     {!S.lu && <div className="muted">Chargement…</div>}
@@ -11704,6 +11720,21 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
           <span style={{display:'flex',gap:6,alignItems:'center'}}><span className="badge" style={{background:x.ferme?'var(--bg3)':env?'rgba(63,185,80,0.15)':'var(--bg3)',color:x.ferme?'var(--muted)':env?'var(--success)':'var(--muted)'}}>{x.ferme ? 'Fermée' : env ? 'Envoyée' : 'Brouillon'}</span>
             <button className="btn btn-sm" onClick={()=>rouvrir(x)}>Ouvrir</button>
             <button className="btn btn-sm" title={x.ferme ? 'La remettre dans la liste' : 'Je n\'en ai plus besoin : elle disparaît des listes (rien n\'est effacé)'} onClick={()=>DC.fermer(x, !x.ferme)}>{x.ferme ? 'Rouvrir' : 'Fermer'}</button></span></div>; })}
+      </div>; })()}
+    {onglet==='afaire' && agEv && agEv.id && (()=>{   // v884 : tout dans l'agenda Soumission, avec la bonne couleur
+      const lim = localDateStr(new Date(Date.now()-60*864e5));
+      const cartes = [...aFaireL.map(s=>({c:carteSoum(s), etat:'afaire'})), ...orphelins.map(x=>({c:carteDoc(x), etat:'afaire'})),
+        ...envoyees.filter(s=>s.date>=lim && s.statut!=='Refusée').map(s=>{ const dd = docCrmDe(s); return {c:{cle:s.cle, no:dd ? dd.numero : s.no, client:s.client, courriel:s.courriel, titre:s.titre||s.sujet||'', date:s.date, evenement:jsonDe(dd).evenement}, etat:s.statut==='Acceptée' ? 'acceptee' : 'envoyee'}; })];
+      const pris = new Set(); const aFaire = cartes.map(x=>{ const ev = evDe({...x.c, pris}); if(ev) pris.add(ev.id); return {...x, ev}; }).filter(x=>!x.ev || x.ev.colorId!==SOUM_COUL[x.etat].id);
+      const manq = aFaire.filter(x=>!x.ev).length;
+      const sync = async () => { if(!confirm((manq ? manq+' soumission(s) à ajouter dans l\'agenda Soumission' : '')+(manq && aFaire.length-manq ? ' et ' : '')+(aFaire.length-manq ? (aFaire.length-manq)+' couleur(s) à corriger' : '')+'.\n\n🔴 à faire · 🟡 envoyée · 🟢 acceptée\n\nOn y va ?')) return;
+        setAgOcc('sync'); let n = 0, err = 0;
+        for(const x of aFaire){ try{ await soumAgendaMettre(agEv.id, x.c, x.etat, x.ev); n++; }catch(e){ err++; } }
+        await relireAg(); setAgOcc(''); toast && toast('📅 Agenda Soumission : '+n+' mise(s) à jour'+(err ? ' · '+err+' erreur(s)' : '')); };
+      return <div className="card" style={{marginBottom:10,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',fontSize:12.5}}>
+        <b>📅 Agenda Soumission</b><span className="muted">{Object.values(SOUM_COUL).map(x=>x.ic+' '+x.l.toLowerCase()).join(' · ')}</span>
+        {aFaire.length ? <button className="btn btn-sm btn-p" style={{marginLeft:'auto'}} disabled={agOcc==='sync'} onClick={sync}>{agOcc==='sync' ? 'Synchronisation…' : '🔄 Synchroniser l\'agenda ('+aFaire.length+')'}</button>
+          : <span style={{marginLeft:'auto',color:'#3fb950'}}>✓ Tout est dans l'agenda, bonnes couleurs</span>}
       </div>; })()}
     {onglet==='afaire' && <SoumAgendaAProduire docs={DC.docs} exclus={new Set((L.liste||[]).map(l=>String(l.evenement||'').split('_')[0]).filter(Boolean))} toast={toast} refreshKey={refreshKey} onProduire={(e, calId, i)=>{
       DOC_OUVRIR = null; DOC_PREFILL = {type:'Soumission', nom:i.nom, tel:i.tel, courriel:i.courriel, adresse:i.adresse, titre:i.titre,
@@ -11776,7 +11807,8 @@ function SoumissionsView({cfg, data, toast, refreshKey, onNavigate}){
               <div className="muted" style={{fontSize:12.5}}>{[x.titre, x.date ? cvFmtDay(String(x.date).slice(0,10)) : ''].filter(Boolean).join(' · ')}</div>
               <div style={{marginTop:3,display:'flex',gap:6,flexWrap:'wrap'}}>
                 <span className="badge" style={{background:'var(--bg3)',fontSize:11}} title="Soumission commencée, pas encore envoyée">{'Brouillon '+x.numero}</span>
-                {suggeres.length>0 && <span className="badge" style={{background:'var(--bg3)',fontSize:11}}>Lead acheté trouvé</span>}</div>
+                {suggeres.length>0 && <span className="badge" style={{background:'var(--bg3)',fontSize:11}}>Lead acheté trouvé</span>}
+                {agEv && agEv.id && <SoumPastille ev={evDe(carteDoc(x))} occupe={agOcc===x.numero} onMettre={()=>mettreAgenda(carteDoc(x), x.numero)}/>}</div>
             </div>
             <div style={{display:'flex',gap:6,alignItems:'center'}}>
               <SoumPrixTag x={x}/>
@@ -14482,8 +14514,52 @@ function ImporterCourrielVisite({d, setD, toast}){
     </div>}
   </>;
 }
-// Soumission acceptée : déplace son événement de l'agenda « Soumission » vers « En Attente ».
+// v884 : agenda « Soumission » = la liste maître. Couleur de l'événement = où en est la soumission.
+const SOUM_COUL = {afaire:{id:'11', hex:'#d50000', l:'À faire', ic:'🔴'}, envoyee:{id:'5', hex:'#f6bf26', l:'Envoyée', ic:'🟡'}, acceptee:{id:'10', hex:'#0b8043', l:'Acceptée', ic:'🟢'}, refusee:{id:'8', hex:'#616161', l:'Refusée', ic:'⚫'}};
+const soumNoN = x => String(x||'').replace(/^S?E-/i,'').replace(/^0+/,'');
+function soumEvChercher(ag, c){ const L = (ag && ag.liste) || [], pv = e => (e.extendedProperties||{}).private||{};
+  let e = L.find(e=>(c.cle && pv(e).soumCle===c.cle) || (c.no && pv(e).soumNo && soumNoN(pv(e).soumNo)===soumNoN(c.no))); if(e) return e;
+  if(c.evenement && c.evenement.id){ e = L.find(x=>x.id===c.evenement.id); if(e) return e; }
+  const m = String(c.courriel||'').toLowerCase().trim(), n = cvNorm(c.client||'');
+  const libre = e => { const p = pv(e); return !(p.soumCle && p.soumCle!==c.cle) && !(p.soumNo && soumNoN(p.soumNo)!==soumNoN(c.no)) && !(c.pris && c.pris.has(e.id)); };   // déjà à une autre soumission
+  const ok = L.filter(libre).filter(e=>{ const t = [e.summary, e.description].join(' '); return (m.length>5 && t.toLowerCase().includes(m)) || (n.length>4 && cvNorm(t).includes(n)); });
+  return ok.length===1 ? ok[0] : null; }
+async function soumAgendaMettre(calId, c, etat, ev){
+  const coul = SOUM_COUL[etat].id, priv = {...(c.cle ? {soumCle:c.cle} : {}), ...(c.no ? {soumNo:c.no} : {})};
+  if(ev){ const pv = (ev.extendedProperties||{}).private||{};
+    if(ev.colorId===coul && Object.entries(priv).every(([k,v])=>pv[k]===v)) return ev;
+    return (await window.gapi.client.calendar.events.patch({calendarId:calId, eventId:ev.id, resource:{colorId:coul, extendedProperties:{private:priv}}})).result; }
+  const lim = new Date(); lim.setDate(lim.getDate()-55);
+  const j = /^\d{4}-\d{2}-\d{2}$/.test(String(c.date||'').slice(0,10)) && String(c.date).slice(0,10)>=localDateStr(lim) ? String(c.date).slice(0,10) : localDateStr(new Date());
+  const fin = new Date(j+'T12:00:00'); fin.setDate(fin.getDate()+1);
+  const desc = [c.client && 'Client : '+c.client, c.tel && 'Tél : '+c.tel, c.courriel && 'Courriel : '+c.courriel, c.adresse && 'Adresse : '+c.adresse, c.no && 'Soumission : '+c.no, c.travaux && '\n'+String(c.travaux).slice(0,1500)].filter(Boolean).join('\n');
+  return (await window.gapi.client.calendar.events.insert({calendarId:calId, resource:{summary:[c.client, c.titre].filter(Boolean).join(' — ') || 'Soumission', description:desc, ...(c.adresse ? {location:c.adresse} : {}),
+    start:{date:j}, end:{date:localDateStr(fin)}, colorId:coul, extendedProperties:{private:priv}}})).result; }
+// Une soumission du registre (s) change d'état → couleur dans l'agenda Soumission (créé au besoin, sauf « refusée »)
+async function soumAgendaStatut(cfg, s, etat, toast, docEv){
+  try{ const ag = await soumEvenements(); if(!ag.id) return null;
+    let evenement = docEv || null;
+    if(!evenement && s.no){ try{ const r = await lireCache(cfg.memoireJobsSpreadsheetId, "'Documents CRM'!A1:K", true);
+      const l = (r.result.values||[]).find(x=>soumNoN(x[0])===soumNoN(s.no) && /^S?E-/.test(x[0]||'')); const doc = l && l[10] ? JSON.parse(l[10]) : null; if(doc && doc.evenement) evenement = doc.evenement; }catch(e){} }
+    const c = {cle:s.cle, no:s.no, client:s.client, courriel:s.courriel, titre:s.titre || s.sujet || '', date:s.date, evenement};
+    const ev = soumEvChercher(ag, c);
+    if(!ev && etat==='refusee') return null;
+    const r = await soumAgendaMettre(ag.id, c, etat, ev);
+    toast && toast(SOUM_COUL[etat].ic+' Agenda Soumission : '+SOUM_COUL[etat].l.toLowerCase()+(ev ? '' : ' (ajoutée)'));
+    return {calId:ag.id, ev:r};
+  }catch(e){ toast && toast('Agenda : '+apiErrMsg(e)); return null; } }
+function SoumPastille({ev, onMettre, occupe}){
+  if(!ev) return onMettre ? <button className="btn btn-sm" disabled={occupe} onClick={e=>{ e.stopPropagation(); onMettre(); }} title="Pas encore dans l'agenda Soumission — l'ajouter (rouge = à faire)" style={{fontSize:11,padding:'1px 6px',borderStyle:'dashed'}}>{occupe ? '…' : '📅 + agenda'}</button> : null;
+  const k = Object.keys(SOUM_COUL).find(k=>SOUM_COUL[k].id===ev.colorId), x = k && SOUM_COUL[k];
+  return <span className="badge" title={'Dans l\'agenda Soumission'+(x ? ' — '+x.l : ' (couleur pas encore mise)')} style={{fontSize:11,background:x ? x.hex : 'var(--bg3)',color:x && k!=='envoyee' ? '#fff' : undefined}}>📅 {x ? x.l : 'agenda'}</span>; }
+// Soumission acceptée : son événement devient vert dans l'agenda « Soumission » (v884 : il y reste) ; copie dans « En Attente » au choix.
 async function soumAccepteeVersEnAttente(cfg, s, toast){
+  const r = await soumAgendaStatut(cfg, s, 'acceptee', toast); if(!r || !r.ev) return;
+  try{ if(!confirm('Soumission acceptée — elle est en vert dans l\'agenda Soumission.\n\nMettre aussi la job dans l\'agenda En Attente ?')) return;
+    const e = r.ev; await window.gapi.client.calendar.events.insert({calendarId:EN_ATTENTE_CAL, resource:{summary:e.summary, description:e.description||'', ...(e.location ? {location:e.location} : {}), start:e.start, end:e.end}});
+    toast && toast('📅 Copiée dans En Attente');
+  }catch(e){ toast && toast('Agenda : '+apiErrMsg(e)); } }
+async function soumAccepteeVersEnAttenteAncien(cfg, s, toast){
   try{
     const calId = await soumCalId(); if(!calId) return;
     let ev = null;
