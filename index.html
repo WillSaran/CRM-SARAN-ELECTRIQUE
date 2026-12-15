@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v882';   // v882 : Soumissions › À faire — le prix prévu de chaque brouillon (forfait, ou sous-total + buffer = prix suggéré) affiché en gros à côté de « Continuer »
+const APP_VERSION = 'v883';   // v883 : soumission / document — enregistré tout seul quand on quitte l'éditeur (autre page, autre onglet, nouvelle soumission) ; avertissement si on ferme la page avec des changements
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -17035,12 +17035,21 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
       const ex = D.docs.find(x=>x.numero===numero);
       if(ex) await sheetsUpdateRow(cfg.memoireJobsSpreadsheetId, qSheet('Documents CRM'), ex.row, ligneDoc);
       else { if(!D.docs.length) await ensureSheetsExist(cfg.memoireJobsSpreadsheetId, [{name:'Documents CRM', headers:DOCS_ENTETE}]); await sheetsAppendRow(cfg.memoireJobsSpreadsheetId, qSheet('Documents CRM'), ligneDoc); }
-      setD(doc); await D.lire(true); onEnregistre && onEnregistre(doc);
+      sauveRef.current = JSON.stringify(doc); setD(doc); await D.lire(true); onEnregistre && onEnregistre(doc);
       toast && toast(doc.type+' '+numero+' enregistré'+(doc.type==='Facture'?' (brouillon à refaire dans ton logiciel)':''));
       return doc;
     }catch(e){ toast && toast('Erreur : '+apiErrMsg(e)); return null; }
     finally{ setOccupe(''); }
   };
+  // v883 : on quitte la soumission (autre page / onglet / nouvelle) → enregistrée toute seule si elle a changé depuis la dernière sauvegarde
+  const sauveRef = useRef(null); if(sauveRef.current===null) sauveRef.current = JSON.stringify(d);
+  const dRef = useRef(d); dRef.current = d; const enrRef = useRef(null); enrRef.current = enregistrer; const occRef = useRef(''); occRef.current = occupe;
+  const aChange = () => { const x = dRef.current; if(JSON.stringify(x)===sauveRef.current) return false;
+    return !!(x.numero || String(x.nom||'').trim() || String(x.titre||'').trim() || (x.lignes||[]).some(l=>cvNum(l.qte)) || (x.maison && (x.maison.pieces||[]).length)); };
+  useEffect(()=>{ const avant = e => { if(aChange()){ e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', avant);
+    return ()=>{ window.removeEventListener('beforeunload', avant);
+      if(occRef.current!=='save' && aChange()) Promise.resolve(enrRef.current && enrRef.current()).catch(()=>{}); }; },[]);
   // v202 : « Facture à faire » — courriel de info@ à info@ avec le brouillon en PDF ; la comptable la fait dans le logiciel comptable
   const envoyerAFaire = async ()=>{
     const st0 = (d.fac||{}).statut; if(st0 && !['Validée','Envoyée à Isa'].includes(st0)){ toast && toast('Valide la facture avant de l\'envoyer à Isa.'); return; }
