@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v886';   // v886 : soumission rapide (borne, entrée, génératrice…) — les mesures et choix sont gardés dans la soumission et rouverts tels quels ; la soumission s'enregistre à chaque changement d'étape
+const APP_VERSION = 'v887';   // v887 : soumission — Travaux, Notes privées et Remarques restent un petit rectangle ; clic dedans = s'ouvre à la taille du texte, clic à côté = se referme
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -6862,6 +6862,21 @@ function TexteDeplie({value, onChange, placeholder, lignes}){
     <textarea ref={ref} value={value||''} onChange={e=>onChange(e.target.value)} placeholder={placeholder} rows={lignes||4}
       onFocus={()=>setOuvert(true)} onBlur={()=>setOuvert(false)} style={{resize:'vertical',lineHeight:1.4,fontFamily:'var(--font-body)',overflowY:'auto'}}/>
     {!ouvert && n>(lignes||4) && <div className="muted" style={{fontSize:11.5,marginTop:2,cursor:'pointer'}} onClick={()=>{ setOuvert(true); setTimeout(()=>ref.current && ref.current.focus(),0); }}>{n} lignes — clique dedans pour tout voir</div>}
+  </div>;
+}
+// v887 : champ texte compact — petit rectangle fermé ; au clic il s'ouvre à la taille du texte (max 60 % de l'écran), clic à côté = refermé
+function TexteCompact({value, onChange, placeholder, autoFocus}){
+  const ref = useRef(null); const [ouvert,setOuvert]=useState(!!autoFocus);
+  const ajuster = () => { const t = ref.current; if(!t) return;
+    if(!ouvert){ t.style.height = ''; return; }
+    t.style.height = 'auto'; t.style.height = Math.max(90, Math.min(t.scrollHeight+6, Math.round(window.innerHeight*0.6)))+'px'; };
+  useLayoutEffect(ajuster, [value, ouvert]);
+  const txt = String(value||''), n = txt.split('\n').reduce((k,l)=>k+Math.max(1, Math.ceil(l.length/90)), 0);
+  return <div>
+    <textarea ref={ref} value={txt} onChange={e=>onChange(e.target.value)} placeholder={placeholder} rows={2} autoFocus={autoFocus}
+      onFocus={()=>setOuvert(true)} onBlur={()=>setOuvert(false)}
+      style={{width:'100%',boxSizing:'border-box',resize:ouvert ? 'vertical' : 'none',fontFamily:'inherit',lineHeight:1.4,overflowY:ouvert ? 'auto' : 'hidden',cursor:ouvert ? 'text' : 'pointer'}}/>
+    {!ouvert && n>2 && <div className="muted" style={{fontSize:11.5,marginTop:1,cursor:'pointer'}} onClick={()=>ref.current && ref.current.focus()}>… {n} lignes — clique dedans pour tout voir</div>}
   </div>;
 }
 function NouvelleJobAgenda({cfg, addProjet, toast, onClose, onDone, initialDate, initialHeure, clients, fiches}){
@@ -14720,8 +14735,7 @@ function TravauxChamp({d, maj}){
         {t.trim() && <button className="btn btn-sm" onClick={()=>effacer(true)} title="Vide la description ; le texte est gardé dans les notes privées (pas imprimées)">🗑 Effacer (garder en note)</button>}
         {t.trim() && <button className="btn btn-sm" style={{color:'var(--muted)'}} onClick={()=>effacer(false)} title="Vide la description complètement">Tout effacer</button>}
       </span></div>
-    <textarea value={t} onChange={e=>maj({travaux:e.target.value})} onFocus={()=>setFocus(true)} onBlur={()=>setFocus(false)}
-      rows={focus ? Math.min(30, Math.max(6, lignes+2)) : (t.length>160 ? 5 : 3)} placeholder="Description des travaux…" style={{resize:'vertical',fontFamily:'inherit',transition:'height .15s'}}/>
+    <TexteCompact value={t} onChange={x=>maj({travaux:x})} placeholder="Description des travaux…"/>
     {grand && <div style={{position:'fixed',inset:0,zIndex:1000,background:'rgba(0,0,0,.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}} onClick={()=>setGrand(false)}>
       <div className="card" style={{width:'min(1100px, 96vw)',height:'min(80vh, 900px)',display:'flex',flexDirection:'column',gap:8}} onClick={e=>e.stopPropagation()}>
         <div style={{display:'flex',gap:8,alignItems:'center'}}><b className="fh" style={{fontSize:16}}>Travaux</b><span className="muted" style={{fontSize:12}}>imprimé sur le document</span>
@@ -17305,7 +17319,7 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
     {vue(1) && d.type!=='Facture' && <div className="card" style={{marginBottom:10}}>
       <Repli premier key={'np'+(d.numero||'n')+(String(d.visite||'').trim()?'v':'')} titre="Notes privées" info="mesures et notes sur place — pas imprimées" ouvert0={!!String(d.visite||'').trim()}>
         <div style={{display:'flex',justifyContent:'flex-end',marginBottom:4}}><ImporterCourrielVisite d={d} setD={setD} toast={toast}/></div>
-        <textarea value={d.visite||''} onChange={e=>maj({visite:e.target.value})} rows={d.visite && d.visite.length>120 ? 6 : 3} placeholder={'ex. Panneau 100 A au sous-sol, 12 pi jusqu\'au garage, 2 circuits libres…'} style={{width:'100%',boxSizing:'border-box',resize:'vertical',fontFamily:'inherit'}}/>
+        <TexteCompact value={d.visite||''} onChange={x=>maj({visite:x})} placeholder={'ex. Panneau 100 A au sous-sol, 12 pi jusqu\'au garage, 2 circuits libres…'}/>
       </Repli>
     </div>}
 
@@ -17463,7 +17477,7 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
     </div>}
     {vue(5) && <div className="card" style={{marginBottom:10}}>
       {wiz && <button className="btn btn-sm" style={{marginBottom:8}} onClick={()=>setEtape(4)}>‹ Retour au matériel et sorties</button>}
-      <textarea value={d.remarques} onChange={e=>maj({remarques:e.target.value})} rows={2} placeholder="Remarques…" style={{width:'100%',boxSizing:'border-box',resize:'vertical',fontFamily:'inherit'}}/>
+      <TexteCompact value={d.remarques} onChange={x=>maj({remarques:x})} placeholder="Remarques…"/>
       <div style={{display:'flex',gap:5,flexWrap:'wrap',marginTop:5}}>{CLAUSES_RAPIDES.map(([k,l,t])=>{ const on = String(d.remarques||'').includes(t);
         return <button key={k} className={'btn btn-sm'+(on?' btn-p':'')} style={{fontSize:11.5,padding:'2px 8px'}} title={t} onClick={()=>maj({remarques: on ? String(d.remarques||'').replace(t,'').replace(/\n{2,}/g,'\n').trim() : [String(d.remarques||'').trim(), t].filter(Boolean).join('\n')})}>{on ? '✓ ' : '+ '}{l}</button>; })}</div>
       {prix && <div style={{marginTop:8,fontSize:13.5,display:'grid',gap:2,justifyItems:'end'}}>
