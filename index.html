@@ -357,7 +357,7 @@ const navFocus = cible => NAV_FOCUS && NAV_FOCUS.cible===cible && Date.now()-(NA
 // Dossier partagé « 1-PAD SERVICE À TRAITER » : les appels / OT papier que les gars déposent, pas encore traités.
 const PAD_DOSSIER = '1CI-OuXIuiSKUksL7BUyGAN__tRPxbklB';
 const DISCOVERY = ['https://sheets.googleapis.com/$discovery/rest?version=v4','https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'];
-const APP_VERSION = 'v885';   // v885 : Soumissions › À faire — la partie « Agenda Soumission » (bandeau, À produire, pastilles) se referme d'un clic ; le choix est gardé
+const APP_VERSION = 'v886';   // v886 : soumission rapide (borne, entrée, génératrice…) — les mesures et choix sont gardés dans la soumission et rouverts tels quels ; la soumission s'enregistre à chaque changement d'étape
 
 const ETAPES = ['Prospect','Contacté','Soumission envoyée','Gagné','Perdu'];
 const ETAPE_COLORS = {'Prospect':'#7d8590','Contacté':'#0ea5e9','Soumission envoyée':'#d29922','Gagné':'#3fb950','Perdu':'#f85149'};
@@ -14583,8 +14583,10 @@ async function soumAccepteeVersEnAttenteAncien(cfg, s, toast){
 }
 
 function CalculRapide({C, d, setD, toast, onRempli, avant, apres}){
-  const [type,setType]=useState('');
-  const [v,setV]=useState({});
+  const [type,setType]=useState(()=>(d.calc && CALC_SOUMISSION[d.calc.type]) ? d.calc.type : '');   // v886 : rouvre le calcul tel qu'enregistré
+  const [v,setV]=useState(()=>(d.calc && d.calc.v) || {});
+  useEffect(()=>{ const c = type ? {type, v} : null;   // v886 : mesures et choix gardés dans la soumission (sauvés avec elle)
+    if(JSON.stringify(c)!==JSON.stringify(d.calc || null)) setD(x=>({...x, calc:c})); },[type, v]);
   const [tarifs,setTarifs]=useState(false);
   const def = CALC_SOUMISSION[type];
   const ouvrir = k => { const t = CALC_SOUMISSION[k]; setType(type===k?'':k); setV({...t.defaut, ...(t.deviner ? t.deviner([d.titre, d.travaux, d.remarques].join('\n')) : {})}); setTarifs(false); };
@@ -17126,6 +17128,8 @@ function AppelServiceView({cfg, toast, mode, onEnvoye, onEnregistre, contacts, o
   const dRef = useRef(d); dRef.current = d; const enrRef = useRef(null); enrRef.current = enregistrer; const occRef = useRef(''); occRef.current = occupe;
   const aChange = () => { const x = dRef.current; if(JSON.stringify(x)===sauveRef.current) return false;
     return !!(x.numero || String(x.nom||'').trim() || String(x.titre||'').trim() || (x.lignes||[]).some(l=>cvNum(l.qte)) || (x.maison && (x.maison.pieces||[]).length)); };
+  const etapeVue = useRef(true);   // v886 : enregistrée à chaque changement d'étape
+  useEffect(()=>{ if(etapeVue.current){ etapeVue.current = false; return; } if(soumMode && occRef.current!=='save' && aChange()) Promise.resolve(enrRef.current && enrRef.current()).catch(()=>{}); },[etape]);
   useEffect(()=>{ const avant = e => { if(aChange()){ e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', avant);
     return ()=>{ window.removeEventListener('beforeunload', avant);
